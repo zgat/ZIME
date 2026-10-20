@@ -159,6 +159,8 @@ if [[ "${run_rime}" -eq 1 ]]; then
   if [[ "${run_swift}" -eq 0 ]]; then linnet_test_call tests/verify_rime_test_orchestration.sh; fi
   linnet_test_call tests/verify_lua_lifetime.sh
   linnet_test_call tests/verify_data_release_baseline.sh
+  linnet_test_call tests/verify_wanxiang_data_fetch.sh
+  linnet_test_call ruby tests/verify_wanxiang_name_projection.rb
   linnet_test_call tests/verify_chinese_upstream_workflow.sh
   linnet_test_call ruby scripts/upstream-sync verify
   linnet_test_call tests/verify_chinese_source_projection.sh

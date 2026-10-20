@@ -609,6 +609,43 @@ CandidateOriginView ExpectAmbiguousEnglishPreservesChinese(
   return *chinese;
 }
 
+void ExpectUnlearnedWeakChineseCollision(RimeApi_stdbool* api,
+                                        RimeSessionId session,
+                                        const std::string& schema_id) {
+  Enter(api, session, "banana");
+  const auto rows = CandidateOrigins(session);
+  const auto native = std::find_if(
+      rows.begin(), rows.end(), [](const auto& candidate) {
+        return BaseText(candidate.text) == "芭娜娜" &&
+               candidate.genuine_language == "linnet_zh" &&
+               candidate.start == 0 && candidate.end == 6;
+      });
+  const bool english_first =
+      !rows.empty() && rows.front().is_english() &&
+      rows.front().genuine_type == "table" &&
+      BaseText(rows.front().text) == "banana";
+  if (!english_first || native == rows.end() ||
+      native->type != "phrase" || native->genuine_type != "phrase" ||
+      !native->phrase_exact || native->phrase_code_size != 3 ||
+      native->phrase_spelling_type != 0 || native->commit_count != 0 ||
+      native->phrase_system_lexical_weight >= -13.815510557964274) {
+    std::cerr << "Unlearned weak collision origins in " << schema_id << ":";
+    for (const auto& candidate : rows) {
+      std::cerr << " [" << BaseText(candidate.text) << ":" << candidate.type
+                << ":" << candidate.genuine_type << ":"
+                << candidate.genuine_language << ":" << candidate.start
+                << "-" << candidate.end << ":exact=" << candidate.phrase_exact
+                << ":code=" << candidate.phrase_code_size
+                << ":spelling=" << candidate.phrase_spelling_type
+                << ":commits=" << candidate.commit_count
+                << ":system=" << candidate.phrase_system_lexical_weight << "]";
+    }
+    std::cerr << '\n';
+    Fail(schema_id +
+         " did not expose the unlearned low-frequency native phrase behind English");
+  }
+}
+
 RimeSessionId CreateSchemaSession(RimeApi_stdbool* api,
                                   const char* schema_id);
 
@@ -8604,6 +8641,11 @@ int main(int argc, char** argv) {
   }
 
   if (profile_key_matrix_probe) {
+    for (const auto& schema_id : RuntimeChineseSchemaIDs(api)) {
+      const auto collision = CreateSchemaSession(api, schema_id.c_str());
+      ExpectUnlearnedWeakChineseCollision(api, collision, schema_id);
+      api->destroy_session(collision);
+    }
     ExpectFormalProfileKeyMatrix(api);
     ExpectSmartEnglishHyphenBoundary(api);
     ExpectNineCandidateSelectKeys(api, "linnet_en", "a");
@@ -9498,6 +9540,7 @@ int main(int argc, char** argv) {
   // common-English exception, without deleting the English dictionary row.
   const RimeSessionId weak_learning_session =
       CreateSchemaSession(api, "linnet_zh");
+  ExpectUnlearnedWeakChineseCollision(api, weak_learning_session, "linnet_zh");
   if (SelectNormalizedCandidate(api, weak_learning_session, "banana",
                                 "芭娜娜") != "芭娜娜") {
     Fail("could not learn the weak Chinese collision fixture");
@@ -9505,16 +9548,14 @@ int main(int argc, char** argv) {
   api->destroy_session(weak_learning_session);
   const RimeSessionId learned_weak_session =
       CreateSchemaSession(api, "linnet_zh");
-  ExpectAmbiguousEnglishPreservesChinese(api, learned_weak_session, "banana", "芭娜娜");
-  const auto learned_weak_origins = CandidateOrigins(learned_weak_session);
-  if (std::none_of(learned_weak_origins.begin(), learned_weak_origins.end(),
-                   [](const auto& candidate) {
-                     return candidate.genuine_type == "user_phrase" &&
-                            BaseText(candidate.text) == "芭娜娜";
-                   })) {
+  const auto learned_weak = ExpectAmbiguousEnglishPreservesChinese(
+      api, learned_weak_session, "banana", "芭娜娜");
+  if (learned_weak.genuine_type != "user_phrase") {
     Fail("weak Chinese collision did not exercise the learned user_phrase state");
   }
   api->destroy_session(learned_weak_session);
+  std::cout << "native weak-Chinese collision: phrase -> user_phrase; "
+               "English table retained: PASS\n";
   // Lowercase single letters are incomplete Chinese input, not independently
   // meaningful English words. Whenever the active profile can produce a
   // same-span Chinese candidate, keep that candidate first without deleting

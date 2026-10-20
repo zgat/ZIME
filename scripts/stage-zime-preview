@@ -31,6 +31,22 @@ abort "unexpected preexisting metadata" if File.exist?(metadata)
 FileUtils.mkdir_p(File.join(metadata, "LICENSES"))
 lock_path = File.join(root, "upstreams.lock.json")
 lock = JSON.parse(File.read(lock_path))
+wanxiang_data = lock.fetch("sources").fetch("rime_wanxiang_data")
+wanxiang = lock.fetch("sources").fetch("rime_wanxiang")
+legacy_names = wanxiang.fetch("legacy_name_dictionary")
+wanxiang_license = File.join(root, wanxiang.fetch("submodule_path"), wanxiang.fetch("license_path"))
+abort "historical Wanxiang name data license differs from Base" unless
+  legacy_names.fetch("license_sha256") == wanxiang.fetch("license_sha256") &&
+    File.file?(wanxiang_license) && !File.symlink?(wanxiang_license) &&
+    Digest::SHA256.file(wanxiang_license).hexdigest == legacy_names.fetch("license_sha256")
+{
+  wanxiang_data.fetch("license_path") => wanxiang_data.fetch("license_sha256"),
+  wanxiang_data.fetch("license_scope_path") => wanxiang_data.fetch("license_scope_sha256")
+}.each do |relative, digest|
+  path = File.join(root, relative)
+  abort "Wanxiang data attribution differs from the lock: #{relative}" unless
+    File.file?(path) && !File.symlink?(path) && Digest::SHA256.file(path).hexdigest == digest
+end
 FileUtils.cp(lock_path, metadata)
 FileUtils.cp(File.join(root, "THIRD_PARTY_NOTICES.md"), metadata)
 license_paths = Dir.glob(File.join(root, "librime/dist/share/linnet-licenses/*.txt"))
@@ -50,6 +66,10 @@ File.write(File.join(metadata, "VERSION.json"), JSON.pretty_generate(version) + 
 notice = ["# ZIME #{version['version']} ad-hoc preview", "", "Application: GPL-3.0-or-later. Not Apple notarized.",
   "Exact input identities and licenses: upstreams.lock.json and LICENSES/.",
   "Wanxiang dictionaries/algebra and RIME-LMDG model: CC-BY-4.0; ZIME applies reviewed pronunciation corrections and algebra projections.",
+  "Wanxiang migrated poetry/specialist data: #{wanxiang_data.fetch('repository')}@#{wanxiang_data.fetch('commit')} (tree #{wanxiang_data.fetch('tree')}), #{wanxiang_data.fetch('declared_license')}.",
+  "Only pinned dictionary data is redistributed; repository tools/program code are not build inputs or bundled. License and scope: LICENSES/#{File.basename(wanxiang_data.fetch('license_path'))}, LICENSES/#{File.basename(wanxiang_data.fetch('license_scope_path'))}.",
+  "Historical name compatibility source: #{legacy_names.fetch('repository')}@#{legacy_names.fetch('commit')} (#{legacy_names.fetch('tag')}, tree #{legacy_names.fetch('tree')}), #{legacy_names.fetch('path')}, SHA-256 #{legacy_names.fetch('sha256')}; same Wanxiang CC-BY-4.0 license.",
+  "This fallback is not a curated or individually reviewed name list. Build-time projection excludes current Wanxiang headwords, preserves original tone-coded readings and caps static weights at min(old, 1); it does not restore historical frequencies or change Rime's learning mechanism.",
   "CC-CEDICT: CC-BY-SA-4.0; ZIME builds a simplified/traditional bilingual index, gloss/note/reference projection and reverse lookup.",
   "Full source snapshot: https://github.com/zgat/ZIME/releases/tag/v#{version['version']}",
   "CC-CEDICT source and adaptation attribution: ../ZIME-Lexicon-NOTICE.txt.", ""]

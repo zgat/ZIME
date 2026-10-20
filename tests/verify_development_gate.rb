@@ -15,7 +15,7 @@ module DevelopmentGateTest
     verify_zime_installer.sh verify_zime_privacy.sh].map { |name| "tests/#{name}" }.freeze
   TRANSLATION = %w[tests/verify_zime.sh tests/verify_zime_translation.sh].freeze
   SWIFT = ["tests/verify_swift_units.sh", *TRANSLATION, "tests/verify_candidate_translation_mutations.rb"].freeze
-  NATIVE = [*%w[verify_lua_lifetime.sh verify_data_release_baseline.sh verify_chinese_upstream_workflow.sh].map { |n| "tests/#{n}" },
+  NATIVE = [*%w[verify_lua_lifetime.sh verify_data_release_baseline.sh verify_wanxiang_data_fetch.sh verify_wanxiang_name_projection.rb verify_chinese_upstream_workflow.sh].map { |n| "tests/#{n}" },
     "scripts/upstream-sync\tverify",
     *%w[verify_chinese_source_projection.sh verify_locked_release_asset.sh verify_chinese_grammar.sh
       verify_profile_golden.rb verify_chinese_learning_policy.sh verify_rime_runtime.sh].map { |n| "tests/#{n}" },

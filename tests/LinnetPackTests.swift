@@ -27,6 +27,7 @@ struct LinnetPackTests {
     try compressionFixtureIsActuallyCompressed()
     try englishEntityDictionaryIsOwnedByEnglishPack()
     try chinesePackRejectsEnglishEntityDictionary()
+    try dictionaryOwnershipRetainsHistoricalCompatibility()
     try minimumCoreFailsClosed()
     try extendedPackRequiresMatchingChineseABI()
     try unsupportedRequirementFailsClosed()
@@ -48,6 +49,29 @@ struct LinnetPackTests {
             .appending(path: active.relativePath)
             .appending(path: "linnet_english_entities.dict.yaml").path),
         "English entity dictionary ownership")
+    }
+  }
+
+  private static func dictionaryOwnershipRetainsHistoricalCompatibility() throws {
+    // New source assembly no longer imports lianxiang/renming and moves shici
+    // into Extended. A Core-only update must still read installed old packs;
+    // source membership and the historical manifest reader are not one policy.
+    for path in ["dicts/lianxiang.dict.yaml", "dicts/shici.dict.yaml"] {
+      try LinnetPackContract.validatePath(path, kind: .chinese)
+    }
+    try LinnetPackContract.validatePath("dicts/renming.dict.yaml", kind: .extended)
+    try LinnetPackContract.validatePath("dicts/shici.dict.yaml", kind: .extended)
+    try LinnetPackContract.validatePath("dicts/legacy_names.dict.yaml", kind: .extended)
+    requirePackFailure(.unsafePath("dicts/shici.dict.yaml")) {
+      try LinnetPackContract.validatePath("dicts/shici.dict.yaml", kind: .english)
+    }
+    requirePackFailure(.unsafePath("dicts/zi.dict.yaml")) {
+      try LinnetPackContract.validatePath("dicts/zi.dict.yaml", kind: .extended)
+    }
+    for kind in [LinnetPackContract.Kind.chinese, .english] {
+      requirePackFailure(.unsafePath("dicts/legacy_names.dict.yaml")) {
+        try LinnetPackContract.validatePath("dicts/legacy_names.dict.yaml", kind: kind)
+      }
     }
   }
 

@@ -70,6 +70,26 @@ for schema in data/linnet/*.schema.yaml; do
   cp "${schema}" "${shared}/$(basename "${schema}")"
 done
 cp data/linnet/default.yaml "${shared}/default.yaml"
+# This behavior fixture must not depend on mutable upstream vocabulary. Import
+# a low-weight tone-coded row into the private main script dictionary, rather
+# than a custom-word table or preseeded userdb (both would bypass phrase ->
+# user_phrase learning). Every inherited profile compiles this same dictionary
+# through its own algebra. Only this mktemp shared copy is modified.
+[[ -f "${shared}/linnet_zh.dict.yaml" && ! -L "${shared}/linnet_zh.dict.yaml" ]]
+[[ -f tests/fixtures/linnet_native_collision.dict.yaml && \
+   ! -L tests/fixtures/linnet_native_collision.dict.yaml ]]
+[[ ! -e "${shared}/linnet_native_collision.dict.yaml" && \
+   ! -L "${shared}/linnet_native_collision.dict.yaml" ]]
+cp tests/fixtures/linnet_native_collision.dict.yaml "${shared}/"
+ruby -e '
+  path = ARGV.fetch(0)
+  source = File.binread(path)
+  anchor = "import_tables:\n"
+  fixture = "  - linnet_native_collision\n"
+  abort "private native dictionary import anchor changed" unless source.scan(anchor).length == 1
+  abort "test-only native collision already entered the dictionary" if source.include?(fixture)
+  File.binwrite(path, source.sub(anchor, anchor + fixture))
+' "${shared}/linnet_zh.dict.yaml"
 # Reproduce a retained pre-0.1.12 language pack. Core projections must install
 # the new segmentor once, without needing a dictionary-pack replacement.
 /usr/bin/ruby -e '

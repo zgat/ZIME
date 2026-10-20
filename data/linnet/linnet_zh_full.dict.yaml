@@ -2,7 +2,7 @@
 # encoding: utf-8
 #
 # Linnet Complete extends the same reviewed + locked Wanxiang Core graph with
-# all nine declared professional tables, followed by the same low-weight
+# the declared poetry and professional tables, followed by the same low-weight
 # rime-ice ext supplement. Rime remains the one merge/ranking owner; no
 # generated duplicate projection is shipped.
 
@@ -16,19 +16,18 @@ import_tables:
   - linnet_english_entities
   - dicts/zi
   - dicts/jichu
-  - dicts/lianxiang
   - dicts/cuoyin
   - dicts/duoyin
-  - dicts/shici
   - dicts/diming
+  - dicts/shici
   - dicts/yixue
   - dicts/huaxue
   - dicts/yaopin
   - dicts/mingren
   - dicts/yiren
   - dicts/wuzhong
-  - dicts/renming
   - dicts/taifeng
   - dicts/fangyan
+  - dicts/legacy_names
   - dicts/ext
 ...

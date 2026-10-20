@@ -20,6 +20,9 @@ for required in \
   lib/librime.1.dylib \
   lib/rime-plugins/librime-octagram.dylib \
   tests/rime_grammar_probe.cc \
+  tests/rime_golden_probe.cc \
+  tests/verify_wanxiang_base.rb \
+  tests/fixtures/wanxiang_base.tsv \
   tests/fixtures/chinese_grammar.tsv; do
   [[ -e "${required}" ]] || {
     echo "verify_chinese_grammar: missing required input: ${required}" >&2
@@ -155,3 +158,18 @@ rg -q 'use grammar: wanxiang-lts-zh-hans' "${work_root}/on.err"
 rg -q 'loading gram db: .*wanxiang-lts-zh-hans.gram' "${work_root}/on.err"
 
 echo "Linnet Chinese grammar: PASS (reviewed A/B, cold ${cold_ms}ms)"
+
+# The old aggregate renming table is no longer an upstream source. Check common
+# names, reviewed pronunciations, moved long phrases and the split poetry table
+# against literal first-page expectations, using fresh sessions in the already
+# deployed empty-user LTS fixture. Neither source dictionaries nor results can
+# generate or relax the expected outputs.
+linnet_test_call ruby tests/verify_wanxiang_base.rb --self-test
+linnet_test_call ruby tests/verify_wanxiang_base.rb --keys > "${work_root}/base-keys.txt"
+base_probe="${work_root}/wanxiang-base-probe"
+linnet_test_run 600 "${compiler}" -isysroot "${sdk}" -std=c++17 -O2 -Wall -Wextra -Werror \
+  -isystem librime/dist/include tests/rime_golden_probe.cc lib/librime.1.dylib \
+  -o "${base_probe}"
+linnet_test_run 600 "${base_probe}" "${on_shared}" "${on_user}" 20 linnet_zh_pinyin \
+  < "${work_root}/base-keys.txt" > "${work_root}/base.out" 2> "${work_root}/base.err"
+linnet_test_call ruby tests/verify_wanxiang_base.rb "${work_root}/base.out"

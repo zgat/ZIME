@@ -90,6 +90,8 @@ librime = sources.fetch("librime")
 rime_ice = sources.fetch("rime_ice")
 hallelujah = sources.fetch("hallelujah")
 rime_wanxiang = sources.fetch("rime_wanxiang")
+rime_wanxiang_data = sources.fetch("rime_wanxiang_data")
+wanxiang_legacy_names = rime_wanxiang.fetch("legacy_name_dictionary")
 rime_lmdg_grammar = sources.fetch("rime_lmdg_grammar")
 wanxiang_algebra = rime_wanxiang.fetch("data_inputs").fetch("algebra")
 plugins = librime.fetch("bundled_plugins")
@@ -175,6 +177,17 @@ verify_locked_file(root_gpl, squirrel.fetch("license_sha256"), "App GPL text")
     license, source.fetch("license_sha256"), "#{source.fetch("repository")} license"
   )
 end
+wanxiang_data_licenses = {
+  rime_wanxiang_data.fetch("license_path") =>
+    rime_wanxiang_data.fetch("license_sha256"),
+  rime_wanxiang_data.fetch("license_scope_path") =>
+    rime_wanxiang_data.fetch("license_scope_sha256")
+}
+wanxiang_data_licenses.each do |path, digest|
+  verify_locked_file(File.join(source_root, path), digest, "Wanxiang data #{path}")
+end
+fail_release("historical Wanxiang name data has a different license") unless
+  wanxiang_legacy_names.fetch("license_sha256") == rime_wanxiang.fetch("license_sha256")
 
 FileUtils.mkdir_p(output_path)
 fail_release("output directory is not empty") unless Dir.children(output_path).empty?
@@ -284,6 +297,31 @@ notice = <<~NOTICE
   double-pinyin derivations/abbreviations, narrows full-pinyin typo transforms,
   and adds reviewed v/u compatibility and a shared accuracy-oriented typo
   suffix. The license text is included under `LICENSES/`.
+
+  The migrated poetry and specialist dictionaries come from the independent
+  Rime Wanxiang data snapshot (#{short.call(rime_wanxiang_data)}), tree
+  #{rime_wanxiang_data.fetch("tree")}:
+  #{rime_wanxiang_data.fetch("repository")}
+  Only the dictionary files named in the release lock are redistributed under
+  #{rime_wanxiang_data.fetch("declared_license")}. Repository tools and other
+  program code are not downloaded as build inputs, executed or shipped.
+  The original license and its scope statement are included as
+  `LICENSES/#{File.basename(rime_wanxiang_data.fetch("license_path"))}` and
+  `LICENSES/#{File.basename(rime_wanxiang_data.fetch("license_scope_path"))}`.
+
+  The compatibility name fallback uses the historical Wanxiang Base
+  #{wanxiang_legacy_names.fetch("tag")} snapshot at
+  #{wanxiang_legacy_names.fetch("repository")}:
+  commit #{wanxiang_legacy_names.fetch("commit")}, tree
+  #{wanxiang_legacy_names.fetch("tree")}, file
+  #{wanxiang_legacy_names.fetch("path")}, SHA-256
+  #{wanxiang_legacy_names.fetch("sha256")}.
+  This is historical compatibility data, not a curated or individually
+  reviewed name list. Build-time projection excludes current Wanxiang
+  headwords, preserves the remaining original tone-coded readings, and caps
+  each static weight at min(old, 1), without restoring historical frequencies
+  or changing Rime's learning mechanism. The same Wanxiang CC BY 4.0 license
+  applies.
 
   ### Rime LMDG grammar
 
@@ -491,6 +529,32 @@ packages = [
       "documented in NOTICE.md; see LICENSES/Rime-wanxiang-CC-BY-4.0.txt."
   ),
   spdx_package(
+    name: "rime-wanxiang-data", id: "SPDXRef-Package-rime-wanxiang-data",
+    version: rime_wanxiang_data.fetch("commit"),
+    download: rime_wanxiang_data.fetch("repository"),
+    declared: rime_wanxiang_data.fetch("declared_license"), purpose: "DATA",
+    refs: [vcs_reference(
+      rime_wanxiang_data.fetch("repository"), rime_wanxiang_data.fetch("commit")
+    )],
+    comment: "Only the pinned poetry and specialist dictionary data is " \
+      "redistributed. Repository program code is excluded; see " \
+      "LICENSES/#{File.basename(rime_wanxiang_data.fetch("license_scope_path"))}."
+  ),
+  spdx_package(
+    name: "rime-wanxiang-legacy-names",
+    id: "SPDXRef-Package-rime-wanxiang-legacy-names",
+    version: wanxiang_legacy_names.fetch("commit"),
+    download: wanxiang_legacy_names.fetch("repository"),
+    declared: rime_wanxiang.fetch("declared_license"), purpose: "DATA",
+    refs: [vcs_reference(
+      wanxiang_legacy_names.fetch("repository"), wanxiang_legacy_names.fetch("commit")
+    )],
+    comment: "Historical name compatibility data, not individually reviewed " \
+      "corrections. Build-time projection excludes current Wanxiang headwords, " \
+      "preserves tone-coded readings and caps static weights at min(old, 1); " \
+      "Rime learning is unchanged. See NOTICE.md for the exact source file and digest."
+  ),
+  spdx_package(
     name: "RIME-LMDG", id: "SPDXRef-Package-RIME-LMDG",
     version: rime_lmdg_grammar.fetch("release"),
     download: rime_lmdg_grammar.fetch("repository"),
@@ -518,6 +582,12 @@ relationships = [
   relationship("SPDXRef-Package-Linnet", "DEPENDS_ON", "SPDXRef-Package-Hallelujah"),
   relationship(
     "SPDXRef-Package-Linnet", "DEPENDS_ON", "SPDXRef-Package-rime-wanxiang"
+  ),
+  relationship(
+    "SPDXRef-Package-Linnet", "DEPENDS_ON", "SPDXRef-Package-rime-wanxiang-data"
+  ),
+  relationship(
+    "SPDXRef-Package-Linnet", "DEPENDS_ON", "SPDXRef-Package-rime-wanxiang-legacy-names"
   ),
   relationship("SPDXRef-Package-Linnet", "DEPENDS_ON", "SPDXRef-Package-RIME-LMDG"),
   relationship(
@@ -613,6 +683,14 @@ version_manifest = {
     { "group" => "hallelujah" }.merge(hallelujah.slice("tag", "commit", "repository", "declared_license")),
     { "group" => "rime_wanxiang" }.merge(
       rime_wanxiang.slice("tag", "commit", "repository", "declared_license")
+    ).merge(
+      "data_source" => rime_wanxiang_data.slice(
+        "commit", "tree", "repository", "declared_license",
+        "license_path", "license_sha256", "license_scope_path", "license_scope_sha256"
+      ),
+      "legacy_name_dictionary" => wanxiang_legacy_names.slice(
+        "repository", "tag", "commit", "tree", "path", "bytes", "sha256", "license_sha256"
+      )
     ),
     { "group" => "rime_lmdg_grammar" }.merge(
       rime_lmdg_grammar.slice(
@@ -640,6 +718,9 @@ fail_release("Rime Wanxiang license differs from the release lock") unless
     Digest::SHA256.file(wanxiang_license).hexdigest ==
       rime_wanxiang.fetch("license_sha256")
 FileUtils.cp(wanxiang_license, File.join(licenses_path, "Rime-wanxiang-CC-BY-4.0.txt"))
+wanxiang_data_licenses.each_key do |path|
+  FileUtils.cp(File.join(source_root, path), File.join(licenses_path, File.basename(path)))
+end
 lmdg_license = File.join(source_root, rime_lmdg_grammar.fetch("license_path"))
 fail_release("Rime LMDG license differs from the release lock") unless
   File.file?(lmdg_license) && !File.symlink?(lmdg_license) &&

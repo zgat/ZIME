@@ -21,7 +21,7 @@ TONE_MAP = {
     "ḿ": ("m", 2), "m̀": ("m", 4),
 }
 SERIAL_DIGITS = frozenset("〇零一二三四五六七八九十0123456789")
-CORE_TABLES = ("zi", "jichu", "lianxiang", "cuoyin", "duoyin", "shici", "diming")
+CORE_TABLES = ("zi", "jichu", "cuoyin", "duoyin", "diming")
 LENGTH_OFFSETS = {1: 100, 2: 200, 3: 350, 4: 500, 5: 650, 6: 700}
 
 

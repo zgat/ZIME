@@ -2348,6 +2348,7 @@ struct SettingsDataCoordinatorTests {
     try makeDirectory(ltsPack)
     let extendedOnly = Set([
       "linnet_zh_full.dict.yaml", "dicts/fangyan.dict.yaml",
+      "dicts/shici.dict.yaml", "dicts/legacy_names.dict.yaml",
       "dicts/huaxue.dict.yaml", "dicts/mingren.dict.yaml",
       "dicts/renming.dict.yaml", "dicts/taifeng.dict.yaml",
       "dicts/wuzhong.dict.yaml", "dicts/yaopin.dict.yaml",

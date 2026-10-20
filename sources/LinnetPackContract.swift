@@ -324,7 +324,8 @@ extension LinnetPackContract {
         "dicts/yaopin.dict.yaml", "dicts/mingren.dict.yaml",
         "dicts/yiren.dict.yaml", "dicts/wuzhong.dict.yaml",
         "dicts/renming.dict.yaml", "dicts/taifeng.dict.yaml",
-        "dicts/fangyan.dict.yaml"
+        "dicts/fangyan.dict.yaml", "dicts/shici.dict.yaml",
+        "dicts/legacy_names.dict.yaml"
       ]
       return names.contains(path)
     case .english:

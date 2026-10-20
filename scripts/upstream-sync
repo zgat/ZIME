@@ -157,7 +157,7 @@ def load_lock
   sources = require_hash(lock, "sources")
   expected_sources = %w[
     hallelujah librime plum rime_ice rime_lmdg_grammar rime_octagram_data
-    rime_wanxiang squirrel
+    rime_wanxiang rime_wanxiang_data squirrel
   ]
   fail_lock("unexpected source set") unless sources.keys.sort == expected_sources
 
@@ -417,14 +417,12 @@ def load_lock
   data_inputs = require_hash(rime_wanxiang, "data_inputs")
   expected_wanxiang_inputs = {
     "core_dictionaries" => %w[
-      dicts/zi.dict.yaml dicts/jichu.dict.yaml dicts/lianxiang.dict.yaml
-      dicts/cuoyin.dict.yaml dicts/duoyin.dict.yaml dicts/shici.dict.yaml
+      dicts/zi.dict.yaml dicts/jichu.dict.yaml
+      dicts/cuoyin.dict.yaml dicts/duoyin.dict.yaml
       dicts/diming.dict.yaml
     ],
     "professional_dictionaries" => %w[
-      dicts/yixue.dict.yaml dicts/yaopin.dict.yaml dicts/huaxue.dict.yaml
-      dicts/renming.dict.yaml dicts/mingren.dict.yaml dicts/yiren.dict.yaml
-      dicts/wuzhong.dict.yaml dicts/taifeng.dict.yaml dicts/fangyan.dict.yaml
+      dicts/mingren.dict.yaml dicts/yiren.dict.yaml
     ],
     "algebra" => {
       "path" => "wanxiang_algebra.yaml",
@@ -443,6 +441,47 @@ def load_lock
   }
   fail_lock("unexpected Rime Wanxiang data input set") unless
     data_inputs == expected_wanxiang_inputs
+
+  legacy_names = require_hash(rime_wanxiang, "legacy_name_dictionary")
+  fail_lock("unexpected historical name source") unless
+    legacy_names.fetch("repository") == rime_wanxiang.fetch("repository") &&
+      legacy_names.fetch("path") == "dicts/renming.dict.yaml"
+  require_string(legacy_names, "tag", SAFE_COMPONENT)
+  %w[commit tree].each { |key| require_string(legacy_names, key, SHA1) }
+  require_string(legacy_names, "sha256", SHA256)
+  fail_lock("invalid historical name size") unless
+    legacy_names["bytes"].is_a?(Integer) && legacy_names["bytes"].positive?
+  fail_lock("historical name license differs from Base") unless
+    require_string(legacy_names, "license_sha256", SHA256) == rime_wanxiang.fetch("license_sha256")
+
+  data = require_hash(sources, "rime_wanxiang_data")
+  fail_lock("unexpected Wanxiang data repository") unless
+    data.fetch("repository") == "https://github.com/amzxyz/rime-wanxiang-data.git"
+  require_string(data, "commit", SHA1)
+  require_string(data, "tree", SHA1)
+  fail_lock("unexpected Wanxiang data review ref") unless
+    require_string(data, "review_ref") == "refs/heads/wanxiang"
+  fail_lock("unexpected Wanxiang data license") unless
+    require_string(data, "declared_license") == "CC-BY-4.0"
+  {
+    "license_path" => "LICENSES/Rime-Wanxiang-Data-CC-BY-4.0.txt",
+    "license_scope_path" => "LICENSES/Rime-Wanxiang-Data-LICENSE-SCOPE.txt",
+    "license_scope_source_path" => "LICENSE-SCOPE.md"
+  }.each do |key, expected|
+    fail_lock("unexpected Wanxiang data #{key}") unless require_string(data, key) == expected
+  end
+  %w[license_sha256 license_scope_sha256].each { |key| require_string(data, key, SHA256) }
+  dictionaries = data["dictionaries"]
+  expected_dictionaries = %w[shici yixue huaxue yaopin wuzhong taifeng fangyan].map do |name|
+    "dicts/#{name}.dict.yaml"
+  end
+  fail_lock("unexpected Wanxiang supplementary dictionary set") unless
+    dictionaries.is_a?(Array) && dictionaries.map { |item| item.is_a?(Hash) && item["path"] } == expected_dictionaries
+  dictionaries.each do |item|
+    fail_lock("unexpected Wanxiang dictionary identity") unless
+      item.keys.sort == %w[bytes path sha256] && item["bytes"].is_a?(Integer) && item["bytes"].positive?
+    require_string(item, "sha256", SHA256)
+  end
 
   rime_lmdg_grammar = require_hash(sources, "rime_lmdg_grammar")
   validate_release_asset_identity(rime_lmdg_grammar, "grammar")
@@ -475,6 +514,12 @@ end
 
 def verify_local(lock)
   sources = lock.fetch("sources")
+  data = sources.fetch("rime_wanxiang_data")
+  {"license_path" => "license_sha256", "license_scope_path" => "license_scope_sha256"}.each do |path_key, sha_key|
+    path = File.join(ROOT, data.fetch(path_key))
+    fail_lock("Wanxiang data license text differs from lock") unless
+      File.file?(path) && !File.symlink?(path) && Digest::SHA256.file(path).hexdigest == data.fetch(sha_key)
+  end
   lock.fetch("downstream_patches").each do |name, item|
     path = File.join(ROOT, item.fetch("path"))
     fail_lock("missing or unsafe downstream patch #{name}") unless
@@ -662,6 +707,8 @@ def report(lock)
   end
   pinned, latest, _commit, status = mutable_ref_status(sources.fetch("plum"), "ref")
   rows << ["plum", "review branch", pinned, latest, status]
+  pinned, latest, _commit, status = mutable_ref_status(sources.fetch("rime_wanxiang_data"), "review_ref")
+  rows << ["rime-wanxiang-data dictionaries", "review branch", pinned, latest, status]
   pinned, latest, _commit, status = mutable_ref_status(
     sources.fetch("rime_octagram_data"), "ref"
   )

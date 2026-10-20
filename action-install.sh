@@ -179,6 +179,29 @@ verify_git_snapshot \
 verify_git_snapshot \
     "${octagram_data_path}" "${octagram_data_git_commit}" "${octagram_data_git_tree}"
 
+# The supplementary repository contains tools with a separate licensing scope.
+# Fetch only its seven locked dictionary blobs and license texts, never code.
+if [[ -n "${no_download:-}" ]]; then
+    scripts/fetch-wanxiang-dictionaries --verify-only \
+        "${project_root}/upstreams.lock.json" \
+        "${project_root}/data/chinese/cache/wanxiang-data" >/dev/null
+else
+    scripts/fetch-wanxiang-dictionaries \
+        "${project_root}/upstreams.lock.json" \
+        "${project_root}/data/chinese/cache/wanxiang-data" >/dev/null
+fi
+
+# Preserve the reviewed historical name data as a separate, low-weight source.
+if [[ -n "${no_download:-}" ]]; then
+    scripts/fetch-wanxiang-dictionaries --legacy-names --verify-only \
+        "${project_root}/upstreams.lock.json" \
+        "${project_root}/data/chinese/cache/wanxiang-names" >/dev/null
+else
+    scripts/fetch-wanxiang-dictionaries --legacy-names \
+        "${project_root}/upstreams.lock.json" \
+        "${project_root}/data/chinese/cache/wanxiang-names" >/dev/null
+fi
+
 # The accepted upstream digest owns the product grammar content. ZIME's
 # fixed release mirror is its sole build transport, so an upstream
 # release asset replaced in place cannot alter or strand cold builds.

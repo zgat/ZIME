@@ -57,23 +57,27 @@ done
 # rename. The build-only TSV is validated above and never copied.
 ice_root="${repo_root}/upstreams/rime-ice"
 wanxiang_root="${repo_root}/upstreams/rime-wanxiang"
+wanxiang_data_root="$(scripts/fetch-wanxiang-dictionaries --verify-only \
+  "${repo_root}/upstreams.lock.json" "${repo_root}/data/chinese/cache/wanxiang-data")"
+wanxiang_names_root="$(scripts/fetch-wanxiang-dictionaries --legacy-names --verify-only \
+  "${repo_root}/upstreams.lock.json" "${repo_root}/data/chinese/cache/wanxiang-names")"
 grammar_root="${repo_root}/upstreams/rime-octagram-data"
 ice_extended_dictionary="${ice_root}/cn_dicts/ext.dict.yaml"
 wanxiang_dictionary_paths=(
   dicts/zi.dict.yaml
   dicts/jichu.dict.yaml
-  dicts/lianxiang.dict.yaml
   dicts/cuoyin.dict.yaml
   dicts/duoyin.dict.yaml
-  dicts/shici.dict.yaml
   dicts/diming.dict.yaml
+  dicts/mingren.dict.yaml
+  dicts/yiren.dict.yaml
+)
+wanxiang_supplement_paths=(
+  dicts/shici.dict.yaml
   dicts/yixue.dict.yaml
   dicts/huaxue.dict.yaml
   dicts/yaopin.dict.yaml
-  dicts/mingren.dict.yaml
-  dicts/yiren.dict.yaml
   dicts/wuzhong.dict.yaml
-  dicts/renming.dict.yaml
   dicts/taifeng.dict.yaml
   dicts/fangyan.dict.yaml
 )
@@ -98,6 +102,9 @@ stage_fingerprint="$({
   for source in \
       scripts/stage-linnet-data \
       scripts/project-rime-ice-ext \
+      scripts/project-wanxiang-names \
+      "${wanxiang_names_root}/dicts/renming.dict.yaml" \
+      scripts/fetch-wanxiang-dictionaries \
       patches/rime-wanxiang-linnet-reviewed.patch \
       data/linnet/linnet_reviewed.dict.yaml \
       data/linnet/linnet_zh.dict.yaml \
@@ -121,6 +128,9 @@ stage_fingerprint="$({
       ! -name 'linnet_zh.dict.yaml' ! -name 'linnet_zh_full.dict.yaml' -print0
     for relative in "${wanxiang_dictionary_paths[@]}"; do
       printf '%s\0' "${wanxiang_root}/${relative}"
+    done
+    for relative in "${wanxiang_supplement_paths[@]}"; do
+      printf '%s\0' "${wanxiang_data_root}/${relative}"
     done
     find "${ice_root}" -maxdepth 1 -type f \
       \( -name 'radical_pinyin.*.yaml' -o -name 'symbols_v.yaml' \
@@ -197,7 +207,17 @@ for relative in "${wanxiang_dictionary_paths[@]}"; do
   }
   cp -X "${source}" "${plum_stage}/${relative}"
 done
-# rime-ice ext is intentionally the only Chinese supplement. Its plain-pinyin
+# The upstream Base now delegates poetry and selected specialist tables to its
+# data repository. Only the exact, hashed data snapshot is copied, never tools.
+for relative in "${wanxiang_supplement_paths[@]}"; do
+  source="${wanxiang_data_root}/${relative}"
+  [[ -f "${source}" && ! -L "${source}" ]] || {
+    echo "Locked Wanxiang supplementary dictionary is missing or unsafe: ${relative}" >&2
+    exit 1
+  }
+  cp -X "${source}" "${plum_stage}/${relative}"
+done
+# rime-ice ext is intentionally the only non-Wanxiang Chinese supplement. Its plain-pinyin
 # source is incompatible with Wanxiang's tone-coded graph, so one build-time
 # external-format boundary resolves tones and conservatively maps weights.
 # Runtime dictionary assembly and ranking remain owned solely by Rime.
@@ -209,6 +229,9 @@ scripts/project-rime-ice-ext \
 /usr/bin/patch --batch --forward --fuzz=0 -s \
   -d "${plum_stage}" -p1 \
   < patches/rime-wanxiang-linnet-reviewed.patch
+scripts/project-wanxiang-names \
+  "${wanxiang_names_root}/dicts/renming.dict.yaml" \
+  "${plum_stage}/dicts" "${plum_stage}/dicts/legacy_names.dict.yaml"
 # Wanxiang LTS grammar model, pinned only by upstreams.lock.json;
 # action-install.sh downloads it on demand from the
 # locked RIME-LMDG release URL and verifies its digest before staging.
@@ -275,11 +298,11 @@ assert_file_set "${plum_stage}" \
   symbols_caps_v.yaml symbols_v.yaml \
   wanxiang-lts-zh-hans.gram zh-hans-t-essay-bgw.gram
 assert_file_set "${plum_stage}/dicts" \
-  zi.dict.yaml jichu.dict.yaml lianxiang.dict.yaml cuoyin.dict.yaml \
+  zi.dict.yaml jichu.dict.yaml cuoyin.dict.yaml \
   duoyin.dict.yaml shici.dict.yaml diming.dict.yaml \
   yixue.dict.yaml huaxue.dict.yaml yaopin.dict.yaml mingren.dict.yaml \
-  yiren.dict.yaml wuzhong.dict.yaml renming.dict.yaml taifeng.dict.yaml \
-  fangyan.dict.yaml ext.dict.yaml
+  yiren.dict.yaml wuzhong.dict.yaml taifeng.dict.yaml \
+  fangyan.dict.yaml legacy_names.dict.yaml ext.dict.yaml
 assert_file_set "${opencc_stage}" \
   HKVariants.ocd2 HKVariantsRev.ocd2 HKVariantsRevPhrases.ocd2 \
   JPShinjitaiCharacters.ocd2 JPShinjitaiPhrases.ocd2 JPVariants.ocd2 \

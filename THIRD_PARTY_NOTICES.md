@@ -70,7 +70,10 @@ Linnet uses selected, pinned inputs from:
   frequency, pronunciation and definition inputs;
 - [Rime Wanxiang](https://github.com/amzxyz/rime-wanxiang) for the Chinese
   dictionary core and the eight full-/double-pinyin source layouts selected
-  from its locked `base` algebra; and
+  from its locked `base` algebra, together with selected migrated poetry and
+  specialist dictionary data from the fixed
+  [Rime Wanxiang data](https://github.com/amzxyz/rime-wanxiang-data) snapshot
+  named under `rime_wanxiang_data` in the lock; and
 - [RIME-LMDG](https://github.com/amzxyz/rime-wanxiang-data) for the offline Wanxiang LTS
   grammar model.
 
@@ -78,6 +81,26 @@ The generated release notice identifies the exact locked versions and describes
 Linnet's reviewed pronunciation corrections, algebra projection and other
 transformations. Wanxiang and RIME-LMDG attribution texts are included in the
 App's generated `LICENSES/` directory.
+
+The migrated Wanxiang data dictionaries are licensed under CC BY 4.0, separately
+from the application GPL. The original license and its scope statement are
+shipped as `LICENSES/Rime-Wanxiang-Data-CC-BY-4.0.txt` and
+`LICENSES/Rime-Wanxiang-Data-LICENSE-SCOPE.txt`. That scope does not grant a
+general license to the data repository's original program code. ZIME downloads
+and redistributes only the explicitly locked dictionary files; repository
+tools, program code and third-party binaries are not inputs to this data
+projection and are not bundled from that repository. The exact source commit,
+tree and per-file digests are recorded in the bundled lock.
+
+A separate compatibility table retains otherwise missing entries from the
+explicitly locked older Wanxiang Base name dictionary; it is not a curated or
+individually reviewed name list. At build time, ZIME excludes every headword
+already supplied by the current Wanxiang dictionaries, preserves the remaining
+original tone-coded readings, and caps each static weight at `min(old, 1)`.
+This fallback does not restore the old name frequencies or change Rime's
+normal learning behavior. Its historical source identity and digest are under
+`rime_wanxiang.legacy_name_dictionary` in the bundled lock, and the same
+Wanxiang CC BY 4.0 attribution applies.
 
 The App-level GNU GPL version 3 text also supplies the applicable GPL terms for
 the selected rime-ice and Hallelujah inputs; their exact locked source-license

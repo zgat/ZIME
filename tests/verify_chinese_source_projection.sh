@@ -161,9 +161,9 @@ dictionary_imports() {
   ' "$1"
 }
 
-expected_wanxiang_core=$'linnet_reviewed\nlinnet_english_entities\ndicts/zi\ndicts/jichu\ndicts/lianxiang\ndicts/cuoyin\ndicts/duoyin\ndicts/shici\ndicts/diming'
+expected_wanxiang_core=$'linnet_reviewed\nlinnet_english_entities\ndicts/zi\ndicts/jichu\ndicts/cuoyin\ndicts/duoyin\ndicts/diming'
 expected_core="${expected_wanxiang_core}"$'\ndicts/ext'
-expected_complete="${expected_wanxiang_core}"$'\ndicts/yixue\ndicts/huaxue\ndicts/yaopin\ndicts/mingren\ndicts/yiren\ndicts/wuzhong\ndicts/renming\ndicts/taifeng\ndicts/fangyan\ndicts/ext'
+expected_complete="${expected_wanxiang_core}"$'\ndicts/shici\ndicts/yixue\ndicts/huaxue\ndicts/yaopin\ndicts/mingren\ndicts/yiren\ndicts/wuzhong\ndicts/taifeng\ndicts/fangyan\ndicts/legacy_names\ndicts/ext'
 [[ "$(dictionary_imports data/linnet/linnet_zh.dict.yaml)" == "${expected_core}" ]] ||
   fail "the Core dictionary does not import the canonical direct tables"
 [[ "$(dictionary_imports data/linnet/linnet_zh_full.dict.yaml)" == "${expected_complete}" ]] ||
@@ -187,14 +187,224 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 mkdir -p "${scratch}/dicts"
-for table in jichu lianxiang zi cuoyin; do
-  source="upstreams/rime-wanxiang/dicts/${table}.dict.yaml"
-  [[ -f "${source}" && ! -L "${source}" ]] ||
-    fail "locked Wanxiang source is missing: ${table}"
-  cp -X "${source}" "${scratch}/dicts/"
+base_tables=(zi jichu cuoyin duoyin diming mingren yiren)
+supplemental_tables=(shici yixue huaxue yaopin wuzhong taifeng fangyan)
+wanxiang_data_root="$(scripts/fetch-wanxiang-dictionaries --verify-only \
+  "${repo_root}/upstreams.lock.json" "${repo_root}/data/chinese/cache/wanxiang-data")" ||
+  fail "the locked Wanxiang supplemental cache does not verify"
+ruby -rjson -rdigest - "${wanxiang_data_root}" <<'RUBY' || fail "the supplemental cache diverges from its independent source contract"
+lock = JSON.parse(File.read("upstreams.lock.json"))
+base = lock.fetch("sources").fetch("rime_wanxiang").fetch("data_inputs")
+abort "Base core ownership changed" unless base.fetch("core_dictionaries") ==
+  %w[zi jichu cuoyin duoyin diming].map { |table| "dicts/#{table}.dict.yaml" }
+abort "Base professional ownership changed" unless base.fetch("professional_dictionaries") ==
+  %w[mingren yiren].map { |table| "dicts/#{table}.dict.yaml" }
+source = lock.fetch("sources").fetch("rime_wanxiang_data")
+commit = source.fetch("commit")
+abort "invalid supplemental source commit" unless commit.match?(/\A[0-9a-f]{40}\z/)
+expected_root = File.expand_path(File.join("data/chinese/cache/wanxiang-data", commit))
+root = ARGV.fetch(0)
+abort "supplemental cache root changed" unless File.expand_path(root) == expected_root &&
+  File.directory?(root) && !File.symlink?(root)
+abort "supplemental source attribution changed" unless source.fetch("repository") ==
+  "https://github.com/amzxyz/rime-wanxiang-data.git" && source.fetch("declared_license") == "CC-BY-4.0"
+abort "supplemental cache inventory changed" unless
+  Dir.children(root).sort == %w[LICENSE LICENSE-SCOPE.md dicts].sort &&
+  File.directory?(File.join(root, "dicts")) && !File.symlink?(File.join(root, "dicts"))
+entries = source.fetch("dictionaries")
+abort "supplemental table set changed" unless entries.map { |entry| entry.fetch("path") } ==
+  %w[shici yixue huaxue yaopin wuzhong taifeng fangyan].map { |table| "dicts/#{table}.dict.yaml" }
+abort "supplemental dictionary inventory changed" unless
+  Dir.children(File.join(root, "dicts")).sort == entries.map { |entry| File.basename(entry.fetch("path")) }.sort
+entries.each do |entry|
+  path = File.join(root, entry.fetch("path"))
+  abort "supplemental source is missing, linked or changed: #{entry.fetch('path')}" unless
+    File.file?(path) && !File.symlink?(path) && File.size(path) == entry.fetch("bytes") &&
+    Digest::SHA256.file(path).hexdigest == entry.fetch("sha256")
+end
+{
+  "LICENSE" => ["license_path", "license_sha256"],
+  "LICENSE-SCOPE.md" => ["license_scope_path", "license_scope_sha256"],
+}.each do |cache_name, (path_key, digest_key)|
+  path = File.join(root, cache_name)
+  tracked = source.fetch(path_key)
+  abort "supplemental license or scope changed: #{cache_name}" unless
+    File.file?(path) && !File.symlink?(path) && File.file?(tracked) && !File.symlink?(tracked) &&
+    File.binread(path) == File.binread(tracked) && Digest::SHA256.file(path).hexdigest == source.fetch(digest_key)
+end
+RUBY
+for source_kind in base supplemental; do
+  case "${source_kind}" in
+    base)
+      source_root=upstreams/rime-wanxiang
+      source_tables=("${base_tables[@]}")
+      ;;
+    supplemental)
+      source_root="${wanxiang_data_root}"
+      source_tables=("${supplemental_tables[@]}")
+      ;;
+  esac
+  for table in "${source_tables[@]}"; do
+    source="${source_root}/dicts/${table}.dict.yaml"
+    [[ -f "${source}" && ! -L "${source}" ]] ||
+      fail "locked ${source_kind} Wanxiang source is missing or unsafe: ${table}"
+    cp -X "${source}" "${scratch}/dicts/"
+  done
 done
 patch --batch --forward --fuzz=0 -s -d "${scratch}" -p1 < "${source_patch}" ||
   fail "the reviewed source patch does not apply exactly"
+
+# The 42-row ledger is historical review evidence, not an instruction to delete
+# 42 rows from every future upstream. v18.1.6 already corrects 乂; the other 41
+# bad pairs still need the exact patch, including two phrases moved into jichu.
+# Compare every projected byte against an independent ledger-only removal so a
+# rebased patch cannot silently modify unrelated readings, weights or metadata.
+ruby -rcsv -rdigest - "${scratch}" "${wanxiang_data_root}" <<'RUBY' || fail "the reviewed patch changed more than accepted wrong-code rows"
+scratch, supplemental_root = ARGV
+rows = CSV.read("data/chinese/overrides/reviewed_pronunciations.tsv",
+                headers: true, col_sep: "\t").select { |row| row["source"] == "wanxiang" }
+abort "the historical pronunciation ledger changed" unless rows.length == 42
+retired = rows.to_h { |row| [[row["text"], row["current_code"]], row["corrected_code"]] }
+abort "the pronunciation ledger contains duplicate bad pairs" unless retired.length == 42
+corrected_pairs = rows.to_h { |row| [[row["text"], row["corrected_code"]], row["text"]] }
+source_tables = {
+  "upstreams/rime-wanxiang" => %w[zi jichu cuoyin duoyin diming mingren yiren],
+  supplemental_root => %w[shici yixue huaxue yaopin wuzhong taifeng fangyan],
+}
+removed = Hash.new(0)
+corrected = Hash.new(0)
+source_tables.each do |root, tables|
+  tables.each do |table|
+    expected = Digest::SHA256.new
+    expected_bytes = 0
+    File.foreach(File.join(root, "dicts", "#{table}.dict.yaml"), encoding: "UTF-8") do |line|
+      abort "invalid source encoding: #{table}" unless line.valid_encoding?
+      fields = line.chomp.split("\t", 3)
+      pair = fields.first(2)
+      corrected[corrected_pairs.fetch(pair)] += 1 if corrected_pairs.key?(pair)
+      if retired.key?(pair)
+        removed[pair] += 1
+        next
+      end
+      expected.update(line)
+      expected_bytes += line.bytesize
+    end
+    actual = File.join(scratch, "dicts", "#{table}.dict.yaml")
+    abort "undeclared source patch change: #{table}" unless
+      File.size(actual) == expected_bytes && Digest::SHA256.file(actual).hexdigest == expected.hexdigest
+  end
+end
+rows.each do |row|
+  pair = [row["text"], row["current_code"]]
+  expected_count = row["text"] == "乂" ? 0 : 1
+  abort "reviewed wrong-code source moved or changed: #{row['text']}" unless
+    removed[pair] == expected_count
+end
+abort "upstream's corrected 乂 reading was lost" unless corrected.fetch("乂", 0).positive?
+abort "the current patch must remove exactly 41 bad rows" unless removed.values.sum == 41
+puts "reviewed source patch: PASS (42 historical pairs; 41 exact removals; upstream-corrected 乂 preserved)"
+RUBY
+
+[[ -d data/plum/dicts && ! -L data/plum/dicts ]] ||
+  fail "the staged Chinese dictionary directory is missing or unsafe"
+expected_staged_tables="$(printf '%s.dict.yaml\n' \
+  "${base_tables[@]}" "${supplemental_tables[@]}" legacy_names ext | LC_ALL=C sort)"
+actual_staged_tables="$(find data/plum/dicts -mindepth 1 -maxdepth 1 \
+  -exec basename {} \; | LC_ALL=C sort)"
+[[ "${actual_staged_tables}" == "${expected_staged_tables}" ]] ||
+  fail "the staged dictionary inventory has a missing, extra or retired table"
+for table in "${base_tables[@]}" "${supplemental_tables[@]}"; do
+  staged="data/plum/dicts/${table}.dict.yaml"
+  [[ -f "${staged}" && ! -L "${staged}" ]] ||
+    fail "a staged dictionary is missing or linked: ${table}"
+  cmp -s "${scratch}/dicts/${table}.dict.yaml" "${staged}" ||
+    fail "a staged dictionary is not the exact reviewed source projection: ${table}"
+done
+
+# Upstream removed its old aggregate name table. Preserve only genuinely
+# missing words as a Complete-only fallback: new source headwords always win,
+# the exact locked old readings survive, and every nonzero old weight is capped
+# at one. This oracle intentionally does not import the production projector.
+legacy_root="$(scripts/fetch-wanxiang-dictionaries --legacy-names --verify-only \
+  "${repo_root}/upstreams.lock.json" "${repo_root}/data/chinese/cache/wanxiang-names")" ||
+  fail "the locked historical name source does not verify"
+ruby -rjson -rdigest -ryaml -rset - "${legacy_root}" <<'RUBY' || fail "the low-weight name fallback diverges from its independent source oracle"
+source = JSON.parse(File.read("upstreams.lock.json")).fetch("sources").fetch("rime_wanxiang")
+legacy = source.fetch("legacy_name_dictionary")
+root = ARGV.fetch(0)
+commit = legacy.fetch("commit")
+abort "invalid historical source identity" unless [commit, legacy.fetch("tree")].all? do |identifier|
+  identifier.match?(/\A[0-9a-f]{40}\z/)
+end
+abort "historical names changed their official source or path" unless
+  legacy.fetch("repository") == source.fetch("repository") &&
+    legacy.fetch("path") == "dicts/renming.dict.yaml"
+abort "historical cache root changed" unless
+  File.expand_path(root) == File.expand_path(File.join("data/chinese/cache/wanxiang-names", commit)) &&
+    File.directory?(root) && !File.symlink?(root)
+raw = File.join(root, legacy.fetch("path"))
+abort "historical name bytes differ from their independent lock" unless
+  File.file?(raw) && !File.symlink?(raw) && File.size(raw) == legacy.fetch("bytes") &&
+    Digest::SHA256.file(raw).hexdigest == legacy.fetch("sha256")
+abort "historical dictionary license changed" unless
+  legacy.fetch("license_sha256") == source.fetch("license_sha256") &&
+    Digest::SHA256.file(File.join(source.fetch("submodule_path"), source.fetch("license_path"))).hexdigest ==
+      legacy.fetch("license_sha256")
+
+def each_name_or_source_row(path, strict: false)
+  body = false
+  File.foreach(path, encoding: "UTF-8") do |line|
+    abort "invalid dictionary encoding: #{path}" unless line.valid_encoding?
+    line = line.delete_suffix("\n")
+    if line == "..."
+      abort "repeated dictionary body marker: #{path}" if body
+      body = true
+      next
+    end
+    next unless body
+    next if line.empty? || line.start_with?("#")
+    fields = line.split("\t", -1)
+    # Current Rime tables can omit their weight (e.g. 贝克). Only their exact
+    # headwords matter here. The old source and generated fallback must retain
+    # their strict, explicit numeric weights instead of inventing defaults.
+    valid_columns = strict ? fields.length == 3 && fields[2].match?(/\A[0-9]+\z/) : fields.length >= 2
+    abort "malformed dictionary row: #{path}" unless valid_columns &&
+      !fields[0].empty? && !fields[1].empty?
+    yield fields[0], fields[1], strict ? Integer(fields[2], 10) : nil
+  end
+  abort "dictionary body is missing: #{path}" unless body
+end
+
+original = []
+each_name_or_source_row(raw, strict: true) { |text, code, weight| original << [text, code, weight] }
+abort "historical raw name rows changed" unless original.length == 19_192 &&
+  original.map { |text, code, _| [text, code] }.uniq.length == original.length
+legacy_words = original.map(&:first).to_set
+known = Set.new
+%w[zi jichu cuoyin duoyin diming mingren yiren shici yixue huaxue yaopin wuzhong taifeng fangyan].each do |table|
+  each_name_or_source_row("data/plum/dicts/#{table}.dict.yaml") do |text, _, _|
+    known.add(text) if legacy_words.include?(text)
+  end
+end
+expected = original.reject { |text, _, _| known.include?(text) }
+  .map { |text, code, weight| [text, code, [weight, 1].min] }
+abort "missing-name acceptance count changed" unless expected.length == 18_168
+projected_path = "data/plum/dicts/legacy_names.dict.yaml"
+abort "name fallback is missing, linked or nonregular" unless
+  File.file?(projected_path) && !File.symlink?(projected_path) && File.stat(projected_path).nlink == 1
+header = YAML.safe_load(File.read(projected_path, encoding: "UTF-8").split("\n...\n", 2).first,
+                        permitted_classes: [], permitted_symbols: [], aliases: false)
+abort "name fallback header changed" unless header.keys.sort == %w[name sort use_preset_vocabulary version] &&
+  header.fetch("name") == "legacy_names" && header.fetch("version") == "1" &&
+    header.fetch("sort") == "by_weight" && header.fetch("use_preset_vocabulary") == false
+actual = []
+each_name_or_source_row(projected_path, strict: true) { |text, code, weight| actual << [text, code, weight] }
+abort "name fallback changed reading/order/weight or replaced a new headword" unless actual == expected
+zero_count = expected.count { |_, _, weight| weight.zero? }
+abort "zero-frequency preservation proof became empty" unless zero_count.positive?
+abort "name fallback lost zero-frequency rows" unless actual.count { |_, _, weight| weight.zero? } == zero_count
+puts "historical name fallback: PASS (#{actual.length} missing names; #{known.length} new headwords win; #{zero_count} zero weights preserved; all other weights capped at one)"
+RUBY
 
 awk -F '\t' 'NR > 1 && $1 == "wanxiang" { print $2 "\t" $3 }' \
   data/chinese/overrides/reviewed_pronunciations.tsv |
@@ -202,14 +412,14 @@ awk -F '\t' 'NR > 1 && $1 == "wanxiang" { print $2 "\t" $3 }' \
 [[ "$(wc -l < "${scratch}/retired.tsv" | tr -d ' ')" == 42 ]] ||
   fail "the retired Wanxiang wrong-code set is not exactly 42 rows"
 
-for table in jichu lianxiang zi cuoyin; do
+for table in "${base_tables[@]}" "${supplemental_tables[@]}"; do
   awk -F '\t' 'NF >= 2 { print $1 "\t" $2 }' \
     "${scratch}/dicts/${table}.dict.yaml"
 done | LC_ALL=C sort > "${scratch}/patched-pairs.tsv"
-if comm -12 "${scratch}/retired.tsv" "${scratch}/patched-pairs.tsv" |
-    grep -q .; then
+comm -12 "${scratch}/retired.tsv" "${scratch}/patched-pairs.tsv" \
+  > "${scratch}/residual-wrong-pairs.tsv"
+[[ ! -s "${scratch}/residual-wrong-pairs.tsv" ]] ||
   fail "a reviewed wrong-code row remains after the exact source patch"
-fi
 
 {
   awk -F '\t' 'NR > 1 { print $2 "\t" $4 }' \
@@ -226,13 +436,15 @@ awk -F '\t' '
 diff -u "${scratch}/expected-reviewed.tsv" "${scratch}/actual-reviewed.tsv" >/dev/null ||
   fail "the reviewed dictionary diverges from the accepted pronunciation/ranking ledgers"
 
-for table in zi jichu lianxiang cuoyin duoyin shici diming \
-    yixue huaxue yaopin mingren yiren wuzhong renming taifeng fangyan; do
-  [[ -f "upstreams/rime-wanxiang/dicts/${table}.dict.yaml" ]] ||
-    fail "a declared direct Wanxiang table is missing: ${table}"
+for table in "${base_tables[@]}" "${supplemental_tables[@]}"; do
   rg -Fq "dicts/${table}.dict.yaml" scripts/stage-linnet-data ||
     fail "staging does not project the locked table: ${table}"
 done
+if rg -n '^  - dicts/(lianxiang|renming)$' data/linnet/linnet_zh*.dict.yaml; then
+  fail "a retired upstream table returned to the current source projection"
+fi
+rg -Fq 'scripts/project-wanxiang-names' scripts/stage-linnet-data ||
+  fail "staging does not use the reviewed historical name projector"
 ice_extended_dictionary="upstreams/rime-ice/cn_dicts/ext.dict.yaml"
 [[ -f "${ice_extended_dictionary}" && ! -L "${ice_extended_dictionary}" ]] ||
   fail "the locked rime-ice extended dictionary is missing"
@@ -248,6 +460,9 @@ projector_report="$(scripts/project-rime-ice-ext \
   100000)"
 [[ "${projector_report}" == *" verified accepted; skipped "* ]] ||
   fail "the supplement projector did not report its verified-only boundary"
+[[ -f data/plum/dicts/ext.dict.yaml && ! -L data/plum/dicts/ext.dict.yaml ]] &&
+  cmp -s "${projected_ext}" data/plum/dicts/ext.dict.yaml ||
+  fail "the staged rime-ice supplement is stale or differs from the exact projection"
 ! rg -Fq 'best_guess' scripts/project-rime-ice-ext ||
   fail "the supplement projector restored inferred multi-reading acceptance"
 if rg -Fq $'希尔瓦娜斯\t' "${projected_ext}"; then
@@ -270,6 +485,9 @@ projector = importlib.util.module_from_spec(spec)
 loader.exec_module(projector)
 
 wanxiang_root = Path("upstreams/rime-wanxiang/dicts")
+expected_core_tables = ("zi", "jichu", "cuoyin", "duoyin", "diming")
+if projector.CORE_TABLES != expected_core_tables:
+    raise SystemExit(f"supplement projector core ownership changed: {projector.CORE_TABLES}")
 source_path = Path("upstreams/rime-ice/cn_dicts/ext.dict.yaml")
 source_rows = list(projector.dictionary_rows(source_path))
 source_texts = {text for _, text, _, _ in source_rows}
@@ -373,7 +591,7 @@ PY
 rg -Fq '"dicts/diming.dict.yaml", "dicts/ext.dict.yaml"' \
   sources/LinnetPackContract.swift ||
   fail "the Chinese pack contract does not own the projected supplement"
-rg -Fq 'for name in zi jichu lianxiang cuoyin duoyin shici diming ext; do' \
+rg -Fq 'for name in zi jichu cuoyin duoyin diming ext; do' \
   package/stage_language_pack_sources ||
   fail "the Chinese pack staging owner omits the projected supplement"
 ruby -e '

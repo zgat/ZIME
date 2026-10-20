@@ -1,0 +1,19 @@
+# Fixed full-pinyin acceptance for the Wanxiang Base source split.
+# Empty learning data; rank is one-based. Expectations are reviewed literals,
+# not extracted from the dictionary being tested.
+classification	keys	expected	max_rank
+names	chenchen	陈晨	5
+names	lilei	李雷	5
+names	lisi	李四	5
+names	liwei	李伟	5
+names	wanglei	王磊	5
+names	wangwei	王伟	5
+names	zhangmin	张敏	5
+names	zhangsan	张三	5
+names	zhangwei	张伟	5
+names	wangxiaoming	王小明	5
+pronunciations	wentingyun	温庭筠	5
+pronunciations	bingbofenzhusheye	丙泊酚注射液	5
+migrated_phrases	gengshencengdeyuanyin	更深层的原因	5
+migrated_phrases	gengshencengcideyuanyin	更深层次的原因	5
+poetry	chuangqianmingyueguang	床前明月光	5

@@ -79,7 +79,6 @@ PLUM_DATA = data/plum/default.yaml \
 	data/plum/linnet_reviewed.dict.yaml \
 	data/plum/dicts/zi.dict.yaml \
 	data/plum/dicts/jichu.dict.yaml \
-	data/plum/dicts/lianxiang.dict.yaml \
 	data/plum/dicts/cuoyin.dict.yaml \
 	data/plum/dicts/duoyin.dict.yaml \
 	data/plum/dicts/shici.dict.yaml \
@@ -90,9 +89,9 @@ PLUM_DATA = data/plum/default.yaml \
 	data/plum/dicts/mingren.dict.yaml \
 	data/plum/dicts/yiren.dict.yaml \
 	data/plum/dicts/wuzhong.dict.yaml \
-	data/plum/dicts/renming.dict.yaml \
 	data/plum/dicts/taifeng.dict.yaml \
 	data/plum/dicts/fangyan.dict.yaml \
+	data/plum/dicts/legacy_names.dict.yaml \
 	data/plum/linnet.smart.db \
 	data/plum/linnet.english-data-manifest.json \
 	data/plum/wanxiang-lts-zh-hans.gram \

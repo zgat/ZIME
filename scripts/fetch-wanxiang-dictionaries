@@ -1,0 +1,214 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+require 'digest'
+require 'fiddle'
+require 'fileutils'
+require 'json'
+require 'open3'
+require 'pathname'
+require 'tmpdir'
+
+module WanxiangDictionaryFetch
+  PREFIX = 'fetch-wanxiang-dictionaries'.freeze
+  REPOSITORY = 'https://github.com/amzxyz/rime-wanxiang-data.git'.freeze
+  LEGACY_REPOSITORY = 'https://github.com/amzxyz/rime-wanxiang.git'.freeze
+  DICTIONARIES = %w[fangyan huaxue shici taifeng wuzhong yaopin yixue]
+    .map { |name| "dicts/#{name}.dict.yaml" }.freeze
+
+  def self.fail!(message)
+    raise ArgumentError, message
+  end
+
+  # Checking every existing component also rejects an ancestor symlink: checking
+  # only the final file would otherwise accept a redirected cache directory.
+  def self.safe_path!(path, missing: false)
+    fail!('path must be absolute and canonical') unless path.start_with?('/') &&
+      Pathname.new(path).cleanpath.to_s == path
+    cursor = '/'
+    path.split('/').reject(&:empty?).each do |component|
+      cursor = File.join(cursor, component)
+      begin
+        stat = File.lstat(cursor)
+      rescue Errno::ENOENT
+        fail!("path is missing: #{cursor}") unless missing
+        next
+      end
+      fail!("symlink is not allowed: #{cursor}") if stat.symlink?
+      fail!("path component is not a directory: #{cursor}") unless
+        cursor == path || stat.directory?
+    end
+    path
+  end
+
+  def self.relative_path!(path)
+    fail!('invalid locked relative path') unless path.is_a?(String) &&
+      path.match?(%r{\A[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\z}) &&
+      !path.split('/').any? { |part| part == '.' || part == '..' } &&
+      Pathname.new(path).cleanpath.to_s == path
+    path
+  end
+
+  def self.digest!(value)
+    fail!('invalid locked SHA-256') unless value.is_a?(String) && value.match?(/\A[0-9a-f]{64}\z/)
+    value
+  end
+
+  def self.verify_file!(path, expected)
+    safe_path!(path)
+    stat = File.lstat(path)
+    fail!("not one regular file: #{path}") unless stat.file? && stat.nlink == 1
+    fail!("byte count differs from lock: #{path}") unless stat.size == expected.fetch('bytes')
+    fail!("digest differs from lock: #{path}") unless
+      Digest::SHA256.file(path).hexdigest == expected.fetch('sha256')
+  end
+
+  def self.verify_cache!(root, expected)
+    safe_path!(root)
+    fail!('cache root is not a directory') unless File.lstat(root).directory?
+    inventory = Dir.glob('**/*', File::FNM_DOTMATCH, base: root)
+      .reject { |entry| entry.split('/').any? { |part| part == '.' || part == '..' } }.sort
+    fail!('cache inventory differs from lock') unless inventory == (expected.keys + ['dicts']).sort
+    fail!('cache dicts is not a directory') unless File.lstat(File.join(root, 'dicts')).directory?
+    expected.each { |relative, metadata| verify_file!(File.join(root, relative), metadata) }
+  end
+
+  # macOS renamex_np(RENAME_EXCL) publishes one complete directory atomically
+  # without replacing an existing directory, even when another fetch wins a race.
+  def self.publish!(temporary, destination)
+    handle = Fiddle::Handle::DEFAULT
+    if RUBY_PLATFORM.include?('darwin')
+      rename = Fiddle::Function.new(handle['renamex_np'],
+        [Fiddle::TYPE_VOIDP, Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      result = rename.call(temporary, destination, 0x4)
+    elsif RUBY_PLATFORM.include?('linux')
+      rename = Fiddle::Function.new(handle['renameat2'],
+        [Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT],
+        Fiddle::TYPE_INT)
+      result = rename.call(-100, temporary, -100, destination, 1)
+    else
+      fail!('atomic no-replace publication is unavailable on this platform')
+    end
+    raise SystemCallError.new('atomic cache publication', Fiddle.last_error) unless result.zero?
+  end
+
+  def self.run(arguments)
+    flags = []
+    while arguments.first&.start_with?('--')
+      flag = arguments.shift
+      fail!('unknown or repeated option') unless
+        %w[--verify-only --legacy-names].include?(flag) && !flags.include?(flag)
+      flags << flag
+    end
+    verify_only = flags.include?('--verify-only')
+    legacy_names = flags.include?('--legacy-names')
+    fail!('usage: [--legacy-names] [--verify-only] LOCK CACHE_PARENT') unless arguments.length == 2
+    lock_path = File.expand_path(arguments.fetch(0))
+    parent = File.expand_path(arguments.fetch(1))
+    safe_path!(lock_path)
+    fail!('lock is not a regular file') unless File.lstat(lock_path).file?
+    lock = JSON.parse(File.read(lock_path))
+    fail!('lock must contain a sources object') unless lock.is_a?(Hash) && lock['sources'].is_a?(Hash)
+    sources = lock.fetch('sources')
+    license_specs = {}
+    if legacy_names
+      base = sources.fetch('rime_wanxiang')
+      fail!('Base source must be an object') unless base.is_a?(Hash)
+      source = base.fetch('legacy_name_dictionary')
+      fail!('legacy dictionary source must be an object') unless source.is_a?(Hash)
+      fail!('unexpected legacy dictionary repository') unless source.fetch('repository') == LEGACY_REPOSITORY
+      fail!('unexpected legacy dictionary path') unless source.fetch('path') == 'dicts/renming.dict.yaml'
+      fail!('unexpected Base license') unless base.fetch('declared_license') == 'CC-BY-4.0' &&
+        base.fetch('license_path') == 'LICENSE'
+      legacy_license = digest!(source.fetch('license_sha256'))
+      fail!('legacy dictionary license differs from the reviewed Base license') unless
+        legacy_license == digest!(base.fetch('license_sha256'))
+      license_specs['LICENSE'] = [File.join(relative_path!(base.fetch('submodule_path')), 'LICENSE'), legacy_license]
+      dictionaries = [source.slice('path', 'bytes', 'sha256')]
+      remote_slug = 'amzxyz/rime-wanxiang'
+    else
+      source = sources.fetch('rime_wanxiang_data')
+      fail!('dictionary source must be an object') unless source.is_a?(Hash)
+      fail!('unexpected data repository') unless source.fetch('repository') == REPOSITORY
+      fail!('unexpected dictionary license') unless source.fetch('declared_license') == 'CC-BY-4.0'
+      dictionaries = source.fetch('dictionaries')
+      fail!('dictionary inventory must contain the seven reviewed tables') unless
+        dictionaries.is_a?(Array) && dictionaries.all? { |entry| entry.is_a?(Hash) } &&
+        dictionaries.map { |entry| entry.fetch('path') }.sort == DICTIONARIES
+      scope_name = source.fetch('license_scope_source_path')
+      fail!('unexpected license-scope source name') unless scope_name == 'LICENSE-SCOPE.md'
+      { 'LICENSE' => ['license_path', 'license_sha256'],
+        scope_name => ['license_scope_path', 'license_scope_sha256'] }.each do |remote, fields|
+        license_specs[remote] = [relative_path!(source.fetch(fields.first)), digest!(source.fetch(fields.last))]
+      end
+      remote_slug = 'amzxyz/rime-wanxiang-data'
+    end
+    fail!('dictionary source must be an object') unless source.is_a?(Hash)
+    commit = source.fetch('commit')
+    tree = source.fetch('tree')
+    fail!('invalid locked commit or tree') unless [commit, tree].all? do |identifier|
+      identifier.is_a?(String) && identifier.match?(/\A[0-9a-f]{40}\z/)
+    end
+    expected = {}
+    dictionaries.each do |entry|
+      relative = relative_path!(entry.fetch('path'))
+      bytes = entry.fetch('bytes')
+      fail!('invalid locked byte count') unless bytes.is_a?(Integer) && bytes.positive?
+      expected[relative] = { 'bytes' => bytes, 'sha256' => digest!(entry.fetch('sha256')) }
+    end
+    license_specs.each do |remote, (relative, digest)|
+      local = File.join(File.dirname(lock_path), relative)
+      safe_path!(local)
+      fail!('tracked license is not a regular file') unless File.lstat(local).file?
+      fail!('tracked license digest differs from lock') unless Digest::SHA256.file(local).hexdigest == digest
+      expected[remote] = { 'bytes' => File.size(local), 'sha256' => digest }
+    end
+    safe_path!(parent, missing: !verify_only)
+    unless File.exist?(parent)
+      FileUtils.mkdir_p(parent)
+      safe_path!(parent)
+    end
+    fail!('cache parent is not a directory') unless File.lstat(parent).directory?
+    destination = File.join(parent, commit)
+    if File.exist?(destination) || File.symlink?(destination)
+      verify_cache!(destination, expected)
+      warn "#{PREFIX}: verified cached dictionary snapshot #{commit}"
+      puts destination
+      return
+    end
+    fail!('locked dictionary cache is unavailable; fetch it before using --verify-only') if verify_only
+
+    temporary = Dir.mktmpdir(".#{commit}.download.", parent)
+    begin
+      Dir.mkdir(File.join(temporary, 'dicts'), 0o700)
+      expected.each do |relative, metadata|
+        output = File.join(temporary, relative)
+        url = "https://raw.githubusercontent.com/#{remote_slug}/#{commit}/#{relative}"
+        status, _diagnostic, result = Open3.capture3('curl', '-q', '--silent', '--show-error', '--fail',
+          '--proto', '=https', '--max-redirs', '0', '--connect-timeout', '10', '--max-time', '120',
+          '--output', output, '--write-out', '%{http_code}', url)
+        # No redirect following, credentials, config files, or upstream program
+        # execution is involved. Reject all non-200 responses before publication.
+        fail!("download failed for #{relative} (curl #{result.exitstatus || 'signal'})") unless result.success?
+        fail!("download returned HTTP #{status.strip} for #{relative}") unless status.strip == '200'
+        File.chmod(0o600, output)
+        verify_file!(output, metadata)
+      end
+      verify_cache!(temporary, expected)
+      safe_path!(parent)
+      publish!(temporary, destination)
+      temporary = nil
+      warn "#{PREFIX}: fetched and verified dictionary snapshot #{commit}"
+      puts destination
+    ensure
+      FileUtils.remove_entry_secure(temporary) if temporary && File.directory?(temporary) && !File.symlink?(temporary)
+    end
+  end
+end
+
+begin
+  WanxiangDictionaryFetch.run(ARGV)
+rescue ArgumentError, KeyError, JSON::ParserError, SystemCallError, Fiddle::DLError => error
+  warn "#{WanxiangDictionaryFetch::PREFIX}: #{error.message}"
+  exit 1
+end

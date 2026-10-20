@@ -1,0 +1,15 @@
+# Test-only native script-translator collision; never shipped.
+# Its low-frequency Chinese phrase must initially yield to English banana,
+# then become user_phrase only after the native candidate is selected.
+# SPDX-License-Identifier: GPL-3.0-or-later
+---
+name: linnet_native_collision
+version: "fixture-v1"
+sort: by_weight
+use_preset_vocabulary: false
+columns:
+  - text
+  - code
+  - weight
+...
+芭娜娜	bā nà nà	1

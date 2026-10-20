@@ -268,10 +268,10 @@
       "repository": "https://github.com/amzxyz/rime-wanxiang.git",
       "submodule_path": "upstreams/rime-wanxiang",
       "submodule_name": "rime-wanxiang",
-      "tag": "v18.1.1",
-      "tag_ref": "refs/tags/v18.1.1",
-      "commit": "26a9efeb18e604c091f4d3890d00bec723fe755f",
-      "tree": "3d44122695ba8bfdc435b3bfccb58bdeb74381f2",
+      "tag": "v18.1.6",
+      "tag_ref": "refs/tags/v18.1.6",
+      "commit": "30d0d071bd21d4fba4ab781ca978185bba37abd3",
+      "tree": "10eb9be3e94570fdebe15598c02047dda3ea8472",
       "declared_license": "CC-BY-4.0",
       "license_path": "LICENSE",
       "license_sha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
@@ -281,22 +281,13 @@
         "core_dictionaries": [
           "dicts/zi.dict.yaml",
           "dicts/jichu.dict.yaml",
-          "dicts/lianxiang.dict.yaml",
           "dicts/cuoyin.dict.yaml",
           "dicts/duoyin.dict.yaml",
-          "dicts/shici.dict.yaml",
           "dicts/diming.dict.yaml"
         ],
         "professional_dictionaries": [
-          "dicts/yixue.dict.yaml",
-          "dicts/yaopin.dict.yaml",
-          "dicts/huaxue.dict.yaml",
-          "dicts/renming.dict.yaml",
           "dicts/mingren.dict.yaml",
-          "dicts/yiren.dict.yaml",
-          "dicts/wuzhong.dict.yaml",
-          "dicts/taifeng.dict.yaml",
-          "dicts/fangyan.dict.yaml"
+          "dicts/yiren.dict.yaml"
         ],
         "algebra": {
           "path": "wanxiang_algebra.yaml",
@@ -312,6 +303,16 @@
             "jiajia": "拼音加加"
           }
         }
+      },
+      "legacy_name_dictionary": {
+        "repository": "https://github.com/amzxyz/rime-wanxiang.git",
+        "tag": "v18.1.1",
+        "commit": "26a9efeb18e604c091f4d3890d00bec723fe755f",
+        "tree": "3d44122695ba8bfdc435b3bfccb58bdeb74381f2",
+        "path": "dicts/renming.dict.yaml",
+        "bytes": 558101,
+        "sha256": "355fd75e7f7b948f76a166e83aefc776c133026182c19ac46d7d239f07523a9b",
+        "license_sha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94"
       }
     },
     "rime_lmdg_grammar": {
@@ -334,6 +335,55 @@
         "bytes": 398497836,
         "sha256": "9eedac1d836f3fdafb61b162035c8937253aedc106be40b2b957d9ab64e9ed89"
       }
+    },
+    "rime_wanxiang_data": {
+      "repository": "https://github.com/amzxyz/rime-wanxiang-data.git",
+      "review_ref": "refs/heads/wanxiang",
+      "commit": "a6044d21f8be243770d1910a6b1caa304088c301",
+      "tree": "f852418446a1b97d025f90bc83707a929380acf3",
+      "declared_license": "CC-BY-4.0",
+      "license_path": "LICENSES/Rime-Wanxiang-Data-CC-BY-4.0.txt",
+      "license_sha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
+      "license_scope_source_path": "LICENSE-SCOPE.md",
+      "license_scope_path": "LICENSES/Rime-Wanxiang-Data-LICENSE-SCOPE.txt",
+      "license_scope_sha256": "41ba4ac41b6a28a117c172dd22fc8cf31ff3902f79737cc22e22b9412af624f4",
+      "dictionaries": [
+        {
+          "path": "dicts/shici.dict.yaml",
+          "bytes": 16425059,
+          "sha256": "1077742b1549f8cd74b674a77f67a77173638996acdf7af2bde4a5823ed73621"
+        },
+        {
+          "path": "dicts/yixue.dict.yaml",
+          "bytes": 1107549,
+          "sha256": "a5e15ffba588943a7df19417efa636f26b4f9a666d24c18ec88dd1e400aa9148"
+        },
+        {
+          "path": "dicts/huaxue.dict.yaml",
+          "bytes": 1453574,
+          "sha256": "af6460f880204c953c31e1e9c06e5cd5b390b15089453eaa303b21057c844476"
+        },
+        {
+          "path": "dicts/yaopin.dict.yaml",
+          "bytes": 898640,
+          "sha256": "438d99456cf6fcd0e43f015722e3f1515f2d508e6e3ca73236df88575abb4cb2"
+        },
+        {
+          "path": "dicts/wuzhong.dict.yaml",
+          "bytes": 2425074,
+          "sha256": "288f96e483d48d62c3e9b5686c235dd46ccc8e3e281e1a1705e56554e17133b9"
+        },
+        {
+          "path": "dicts/taifeng.dict.yaml",
+          "bytes": 8381,
+          "sha256": "2d90ab6866a54207c1be91c6661cf3fc8355da3464815b46d74488e6e3b9b23b"
+        },
+        {
+          "path": "dicts/fangyan.dict.yaml",
+          "bytes": 8725,
+          "sha256": "f882d3f890347472e049989b9521c07f24c416ed0929aba76a999189b7c3cdfb"
+        }
+      ]
     }
   }
 }
