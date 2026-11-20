@@ -21,6 +21,8 @@ final class SquirrelInputController: IMKInputController {
   private var preedit: String = ""
   private var selRange: NSRange = .empty
   private var caretPos: Int = 0
+  var nativeKeyboardComposer: SquirrelNativeKeyboardComposer?
+  var nativeKeyboardLayoutName: String?
   private var modifierTransitions = SquirrelModifierTransitionState(hardwareFlags: [])
   var sessionLease: LinnetRimeSessionLease?
   var session: RimeSessionId { sessionLease?.identifier ?? 0 }
@@ -99,25 +101,31 @@ final class SquirrelInputController: IMKInputController {
         }
         return bilingualHandled
       }
-      let keyCode = event.keyCode
-      var keyChars = event.charactersIgnoringModifiers
-      let capitalModifiers = modifiers.isSubset(of: [.shift, .capsLock])
-      if let code = keyChars?.first,
-         (capitalModifiers && !code.isLetter) || (!capitalModifiers && !code.isASCII) {
-        keyChars = event.characters
-      }
       // translate osx keyevents to rime keyevents; special physical keys do
       // not require a client-provided character payload.
-      let rimeKeycode = SquirrelKeycode.osxKeycodeToRime(
-        keycode: keyCode, keychar: keyChars?.first,
-        shift: modifiers.contains(.shift), caps: modifiers.contains(.capsLock))
-      if rimeKeycode != UInt32(XK_VoidSymbol) {
+      let input = SquirrelKeycode.osxKeyEventToRime(event)
+      if let handled = handleNativeKeyboardEvent(event, input: input) { return handled }
+      let deadKey = modifiers.isDisjoint(with: [.command, .control])
+        && (server()?.lastKeyEventWasDeadKey() ?? false)
+      if input.keycode != UInt32(XK_VoidSymbol) {
         let rimeModifiers = SquirrelKeycode.osxModifiersToRime(modifiers: modifiers)
         let handled = processKey(
-          rimeKeycode,
+          input.keycode,
           modifiers: rimeModifiers)
+        if !handled, input.nativeText || deadKey {
+          commitCurrentComposition()
+          return deadKey ? beginNativeKeyboardComposition(event) : false
+        }
         rimeUpdate()
         return handled
+      }
+      if input.nativeText || deadKey {
+        // Rime must observe a physical nonmodifier key even when its Unicode
+        // text has no keysym, so Shift release remains a chord rather than tap.
+        _ = processKey(UInt32(XK_VoidSymbol),
+          modifiers: SquirrelKeycode.osxModifiersToRime(modifiers: modifiers))
+        commitCurrentComposition()
+        if deadKey { return beginNativeKeyboardComposition(event) }
       }
       return false
 
@@ -171,6 +179,8 @@ final class SquirrelInputController: IMKInputController {
     Self.lifecycleLog.info("activateServer")
     guard let activatingClient = sender as? IMKTextInput else { return }
     inputModeIdentity = nil
+    finishNativeKeyboardComposition(to: activeClient)
+    nativeKeyboardComposer = nil
     activeClient = activatingClient
     // This callback precedes the first event even when Rime is temporarily
     // suspended. Rebasing during recovery from the first flagsChanged event
@@ -188,8 +198,8 @@ final class SquirrelInputController: IMKInputController {
     guard ensureReadySession(for: activatingClient) else { return }
     synchronizeSystemInputMode()
     let configuredLayout = NSApp.squirrelAppDelegate.config?.getString("keyboard_layout")
-    if let keyboardLayout = LinnetInputActivationPolicy.keyboardLayoutName(
-      configured: configuredLayout) {
+    nativeKeyboardLayoutName = LinnetInputActivationPolicy.keyboardLayoutName(configured: configuredLayout)
+    if let keyboardLayout = nativeKeyboardLayoutName {
       activatingClient.overrideKeyboard(withKeyboardNamed: keyboardLayout)
     }
     preedit = ""
@@ -237,6 +247,7 @@ final class SquirrelInputController: IMKInputController {
     // activation triggered by the commit then becomes the sole new owner.
     activeClient = nil
     NSApp.squirrelAppDelegate.panel?.unbind(controller: self)
+    finishNativeKeyboardComposition(to: deactivatingClient)
     commitRawComposition(to: deactivatingClient)
   }
 
@@ -368,6 +379,9 @@ extension SquirrelInputController {
     announcesTransition: Bool
   ) -> Bool {
     let previousIdentity = inputModeIdentity
+    if let previousIdentity, previousIdentity != currentIdentity {
+      finishNativeKeyboardComposition(to: activeClient)
+    }
     let modeLabel = announcesTransition
       ? LinnetCandidatePresentation.inputModeTransitionLabel(
         previous: previousIdentity,
@@ -400,6 +414,10 @@ extension SquirrelInputController {
       sessionIsCurrent(), let input = rimeAPI.get_input(session)
     else { return false }
     return input.pointee != 0
+  }
+
+  var hasPendingInput: Bool {
+    nativeKeyboardComposer?.isComposing == true || hasPendingRimeInput
   }
 
   /// Touches only the current lease immediately before librime reaps orphaned
@@ -443,6 +461,7 @@ extension SquirrelInputController {
   /// independently rejects a hide from a controller it no longer presents.
   func commitActiveComposition(to targetClient: IMKTextInput) {
     clearChord()
+    finishNativeKeyboardComposition(to: targetClient)
     commitRawComposition(to: targetClient)
     NSApp.squirrelAppDelegate.panel?.hide(controller: self)
   }
@@ -473,6 +492,10 @@ extension SquirrelInputController {
       }
       _ = rimeAPI.free_status(&status)
     }
+
+    // Modifier and asynchronous annotation updates must not replace the
+    // native spacing-accent preview with Rime's empty preedit.
+    guard nativeKeyboardComposer?.isComposing != true else { return }
 
     var ctx = RimeContext_stdbool.rimeStructInit()
     if rimeAPI.get_context(session, &ctx) {
@@ -611,6 +634,8 @@ extension SquirrelInputController {
       rimeAPI.get_option(session, "force_marked_text_for_direct_commit")
     let beginsMarkedText = forceMarkedText && preedit.isEmpty && !string.isEmpty
     preedit = ""
+    caretPos = 0
+    selRange = NSRange(location: 0, length: 0)
 
     // Some NSTextInputClient implementations accept a direct Rime commit only
     // after a marked-text phase. This is the upstream Squirrel opt-in path;

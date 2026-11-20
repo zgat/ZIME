@@ -86,8 +86,9 @@ octagram_license_path="$(lock_value sources.rime_octagram_data.license_path)"
 octagram_license_sha="$(lock_value sources.rime_octagram_data.license_sha256)"
 lmdg_model_name="$(lock_value sources.rime_lmdg_grammar.asset)"
 lmdg_asset_download_url="$(lock_value sources.rime_lmdg_grammar.asset_download_url)"
-lmdg_mirror_download_url="$(
-    lock_value sources.rime_lmdg_grammar.mirror.asset_download_url)"
+lmdg_restore_url="$(/usr/bin/plutil -extract \
+    sources.rime_lmdg_grammar.mirror.asset_download_url raw -o - "${lock_file}" 2>/dev/null || \
+    lock_value sources.rime_lmdg_grammar.asset_api_url)"
 product_version="$(sed -n \
     's/^MARKETING_VERSION = \([^[:space:]]*\)$/\1/p' \
     config/LinnetProduct.xcconfig | LC_ALL=C sort -u)"
@@ -203,14 +204,22 @@ else
 fi
 
 # The accepted upstream digest owns the product grammar content. ZIME's
-# fixed release mirror is its sole build transport, so an upstream
-# release asset replaced in place cannot alter or strand cold builds.
+# fixed release mirror is preferred once published. Before such a mirror
+# exists, only the reviewed official asset ID is fetched and checked; a deleted
+# upstream asset fails closed rather than accepting a replacement at the tag.
 # The separate octagram-data checkout remains a pinned development/runtime-test
 # fixture only.
 build_stage 2 "fetch and verify the locked grammar model"
 fetch_grammar_model() (
     local target="$1"
     local download_dir model_file
+    if [[ -L "${project_root}/build" ||
+          (-e "${project_root}/build" && ! -d "${project_root}/build") ]]; then
+        echo "Unsafe grammar download staging root." >&2
+        exit 1
+    fi
+    mkdir -p "${project_root}/build"
+    [[ -d "${project_root}/build" && ! -L "${project_root}/build" ]] || exit 1
     download_dir="$(mktemp -d "${project_root}/build/linnet-grammar.XXXXXX")"
     model_file="${download_dir}/${lmdg_model_name}"
     cleanup_grammar_download() {
@@ -226,8 +235,7 @@ fetch_grammar_model() (
     trap cleanup_grammar_download EXIT INT TERM
     # A versioned ZIME release retains the exact upstream bytes even after
     # RIME-LMDG replaces its mutable LTS attachment. No foreign app pack is used.
-    scripts/fetch-locked-release-asset \
-        "${lock_file}" rime_lmdg_grammar.mirror "${model_file}"
+    scripts/fetch-locked-grammar-model "${lock_file}" "${model_file}"
     scripts/verify-linnet-grammar-model "${model_file}" >/dev/null
     chmod 600 "${model_file}"
     mkdir -p "$(dirname "${target}")"
@@ -243,7 +251,7 @@ fi
 if ! scripts/verify-linnet-grammar-model "${grammar_model}" >/dev/null 2>&1; then
     if [[ -n "${no_download:-}" ]]; then
         echo "Missing or stale Rime grammar model in offline mode: ${grammar_model}" >&2
-        echo "Restore it from ${lmdg_mirror_download_url}." >&2
+        echo "Restore it from ${lmdg_restore_url}." >&2
         echo "The reviewed upstream identity is ${lmdg_asset_download_url}." >&2
         exit 1
     fi

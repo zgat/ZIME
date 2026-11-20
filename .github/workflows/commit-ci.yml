@@ -57,6 +57,8 @@ jobs:
             fi
           fi
       - run: ./action-install.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: make --no-print-directory release
       - run: tests/verify_development.sh app
       - run: tests/verify_development.sh core
@@ -90,6 +92,7 @@ jobs:
       - run: scripts/install_ci_build_tools.sh release
       - name: Run the requested isolated UI checks
         env:
+          GH_TOKEN: ${{ github.token }}
           PROFILE: ${{ inputs.profile }}
           UI_TEST: ${{ inputs.ui_test }}
         run: |

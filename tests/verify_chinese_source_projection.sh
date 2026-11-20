@@ -255,7 +255,7 @@ patch --batch --forward --fuzz=0 -s -d "${scratch}" -p1 < "${source_patch}" ||
   fail "the reviewed source patch does not apply exactly"
 
 # The 42-row ledger is historical review evidence, not an instruction to delete
-# 42 rows from every future upstream. v18.1.6 already corrects 乂; the other 41
+# 42 rows from every future upstream. The pinned Base already corrects 乂; the other 41
 # bad pairs still need the exact patch, including two phrases moved into jichu.
 # Compare every projected byte against an independent ledger-only removal so a
 # rebased patch cannot silently modify unrelated readings, weights or metadata.
@@ -388,7 +388,9 @@ known = Set.new
 end
 expected = original.reject { |text, _, _| known.include?(text) }
   .map { |text, code, weight| [text, code, [weight, 1].min] }
-abort "missing-name acceptance count changed" unless expected.length == 18_168
+# This reviewed snapshot owns 65 more old name headwords than the prior Base;
+# their new readings/frequencies must win instead of surviving in the fallback.
+abort "missing-name acceptance count changed" unless expected.length == 18_103
 projected_path = "data/plum/dicts/legacy_names.dict.yaml"
 abort "name fallback is missing, linked or nonregular" unless
   File.file?(projected_path) && !File.symlink?(projected_path) && File.stat(projected_path).nlink == 1
@@ -545,8 +547,11 @@ if admitted_statuses != Counter({"verified": sum(lengths.values())}):
 # This is a reviewed value sample, not an inferred quality score. It keeps one
 # real product row in every accepted length/rank stratum and across distinct
 # domains so a large but low-value projection cannot satisfy the gate by count.
+# The pinned Base's three-character median moved from 387 to 369. With the
+# unchanged calibration formula and raw ext weight 100, its cap moves 40 -> 38
+# and the person sample moves 13 -> 12; its reviewed reading is unchanged.
 reviewed_samples = {
-    "person": ("阿黛尔", "ā dài ěr", 13, 3),
+    "person": ("阿黛尔", "ā dài ěr", 12, 3),
     "science": ("飞行原理", "fēi xíng yuán lǐ", 6, 4),
     "medicine": ("阿尔茨海默", "ā ěr cí hǎi mò", 151, 5),
     "education": ("阿亨科技大学", "ā hēng kē jì dà xué", 163, 6),
@@ -562,7 +567,7 @@ for domain, (text, expected_code, expected_weight, expected_length) in reviewed_
 assert "阿贝尔奖" in owned_texts and "阿贝尔奖" not in projected_rows
 assert any(text == "阿贝尔奖" and code == "ā bèi ěr jiǎng" and weight == 52
            for _, text, code, weight in projector.dictionary_rows(wanxiang_root / "jichu.dict.yaml"))
-if {sample[2] for sample in reviewed_samples.values()} != {6, 13, 151, 163}:
+if {sample[2] for sample in reviewed_samples.values()} != {6, 12, 151, 163}:
     raise SystemExit("reviewed supplement samples lost a projected rank stratum")
 if same_code_collisions < 4000:
     raise SystemExit(

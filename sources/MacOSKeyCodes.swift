@@ -8,6 +8,104 @@
 import Carbon
 import AppKit
 
+/// Continues native dead-key composition only after Rime rejects its prefix.
+/// Adapted from Ares-X/Linnet v0.1.33; the layout and its opaque state have one
+/// composition lifetime, independent of Rime's phonetic input and learning.
+final class SquirrelNativeKeyboardComposer {
+  enum TranslationError: Error {
+    case keyboardLayoutUnavailable(String?)
+    case translationFailed(OSStatus)
+  }
+
+  private let layoutData: CFData
+  private let keyboardType = UInt32(LMGetKbdType())
+  private var deadKeyState: UInt32 = 0
+  private(set) var isComposing = false
+
+  init(keyboardLayoutName: String?) throws {
+    let source: TISInputSource
+    if let keyboardLayoutName {
+      let filter = [kTISPropertyInputSourceID as String: keyboardLayoutName] as CFDictionary
+      guard let sourceList = TISCreateInputSourceList(filter, true)?.takeRetainedValue(),
+        let matched = (sourceList as! [TISInputSource]).first
+      else { throw TranslationError.keyboardLayoutUnavailable(keyboardLayoutName) }
+      source = matched
+    } else {
+      guard let current = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else {
+        throw TranslationError.keyboardLayoutUnavailable(nil)
+      }
+      source = current
+    }
+    guard let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
+      throw TranslationError.keyboardLayoutUnavailable(keyboardLayoutName)
+    }
+    layoutData = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue()
+  }
+
+  func translate(_ event: NSEvent) throws -> String {
+    let flags = event.modifierFlags
+    var modifiers: UInt32 = 0
+    if flags.contains(.command) { modifiers |= UInt32(cmdKey) }
+    if flags.contains(.shift) { modifiers |= UInt32(shiftKey) }
+    if flags.contains(.capsLock) { modifiers |= UInt32(alphaLock) }
+    if flags.contains(.option) { modifiers |= UInt32(optionKey) }
+    if flags.contains(.control) { modifiers |= UInt32(controlKey) }
+    let action = UInt16(event.isARepeat ? kUCKeyActionAutoKey : kUCKeyActionDown)
+    var nextState = deadKeyState
+    let text = try translate(
+      keyCode: event.keyCode, action: action,
+      modifiers: (modifiers >> 8) & 0xff, state: &nextState)
+    // Do not inspect Apple's opaque state bits: compare with the same event
+    // while forbidding new dead keys, but still completing existing ones.
+    var completedState = deadKeyState
+    _ = try translate(
+      keyCode: event.keyCode, action: action,
+      modifiers: (modifiers >> 8) & 0xff,
+      options: OptionBits(kUCKeyTranslateNoDeadKeysMask), state: &completedState)
+    isComposing = nextState != completedState || (nextState == deadKeyState && isComposing)
+    deadKeyState = nextState
+    return text
+  }
+
+  /// Reading the spacing-accent preview must not consume the pending accent.
+  func preview() throws -> String {
+    guard isComposing else { return "" }
+    var previewState = deadKeyState
+    return try translate(
+      keyCode: UInt16(kVK_Space), action: UInt16(kUCKeyActionDown),
+      modifiers: 0, options: OptionBits(kUCKeyTranslateNoDeadKeysMask), state: &previewState)
+  }
+
+  func finish() throws -> String {
+    let text = try preview()
+    reset()
+    return text
+  }
+
+  func reset() {
+    deadKeyState = 0
+    isComposing = false
+  }
+
+  private func translate(
+    keyCode: UInt16, action: UInt16, modifiers: UInt32,
+    options: OptionBits = 0, state: inout UInt32
+  ) throws -> String {
+    let layout = UnsafeRawPointer(CFDataGetBytePtr(layoutData))!
+      .assumingMemoryBound(to: UCKeyboardLayout.self)
+    // UCKeyTranslate's documented maximum includes multi-character output.
+    var characters = [UniChar](repeating: 0, count: 255)
+    var count = 0
+    let status = withExtendedLifetime(layoutData) {
+      UCKeyTranslate(
+        layout, keyCode, action, modifiers, keyboardType, options,
+        &state, characters.count, &count, &characters)
+    }
+    guard status == noErr else { throw TranslationError.translationFailed(status) }
+    return String(utf16CodeUnits: characters, count: count)
+  }
+}
+
 /// Converts InputMethodKit's aggregate flags into side-aware physical events.
 /// Aggregate flags cannot distinguish a second Shift down from the first Shift
 /// up while its counterpart remains held, so the physical key code owns that
@@ -166,6 +264,33 @@ struct SquirrelModifierTransitionState {
 }
 
 struct SquirrelKeycode {
+
+  static func osxKeyEventToRime(_ event: NSEvent) -> (keycode: UInt32, nativeText: Bool) {
+    let modifiers = event.modifierFlags
+    let nativeCharacters = event.characters ?? event.charactersIgnoringModifiers ?? ""
+    let nativeText = (nativeCharacters.count > 1 || nativeCharacters.contains { !$0.isASCII })
+      && event.specialKey == nil
+      && modifiers.isDisjoint(with: [.command, .control])
+    if nativeText && !modifiers.contains(.option) {
+      return (UInt32(XK_VoidSymbol), true)
+    }
+    // Option bindings use their actual layout key without Option applied; IMK
+    // can otherwise report a spacing accent as charactersIgnoringModifiers.
+    var keyChars = modifiers.contains(.option)
+      ? event.characters(byApplyingModifiers: modifiers.intersection([.shift, .capsLock]))
+      : event.charactersIgnoringModifiers
+    if let code = keyChars?.first {
+      let capitalModifiers = modifiers.isSubset(of: [.shift, .capsLock])
+      if (capitalModifiers && !code.isLetter) || (!capitalModifiers && !code.isASCII) {
+        keyChars = event.characters
+      }
+    }
+    return (
+      osxKeycodeToRime(
+        keycode: event.keyCode, keychar: keyChars?.first,
+        shift: modifiers.contains(.shift), caps: modifiers.contains(.capsLock)),
+      nativeText)
+  }
 
   static func osxModifiersToRime(modifiers: NSEvent.ModifierFlags) -> UInt32 {
     var ret: UInt32 = 0

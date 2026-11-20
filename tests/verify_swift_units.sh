@@ -178,6 +178,11 @@ compile_run macos-keycodes -target "${target}" -framework AppKit \
   -import-objc-header sources/Squirrel-Bridging-Header.h \
   -I librime/dist/include \
   sources/MacOSKeyCodes.swift tests/MacOSKeyCodesTests.swift
+compile_run native-keyboard-routing -target "${target}" -framework AppKit -framework InputMethodKit \
+  -import-objc-header sources/Squirrel-Bridging-Header.h \
+  -I librime/dist/include \
+  sources/MacOSKeyCodes.swift sources/SquirrelInputController+NativeKeyboard.swift \
+  tests/ZIMENativeKeyboardRoutingTests.swift
 compile_run rime-session-lease -target "${target}" \
   -import-objc-header sources/Squirrel-Bridging-Header.h \
   -I librime/dist/include \

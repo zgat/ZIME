@@ -490,20 +490,22 @@ def load_lock
   end
   require_string(rime_lmdg_grammar, "license_path")
   require_string(rime_lmdg_grammar, "license_sha256", SHA256)
-  mirror = require_hash(rime_lmdg_grammar, "mirror")
-  expected_pack_keys = %w[
-    asset asset_download_url bytes release repository sha256
-  ]
-  fail_lock("unexpected ZIME model mirror identity shape") unless
-    mirror.keys.sort == expected_pack_keys
-  validate_repository(mirror, "rime_lmdg_grammar.mirror")
-  validate_release_download(mirror, "ZIME model mirror")
-  unless require_string(mirror, "repository") == "https://github.com/zgat/ZIME.git"
-    fail_lock("the grammar mirror must be owned by zgat/ZIME")
-  end
-  unless require_string(mirror, "release").match?(/\Av[0-9]+\.[0-9]+\.[0-9]+\z/) &&
-         %w[asset bytes sha256].all? { |key| mirror.fetch(key) == rime_lmdg_grammar.fetch(key) }
-    fail_lock("the fixed ZIME mirror must contain the exact reviewed upstream model")
+  if rime_lmdg_grammar.key?("mirror")
+    mirror = require_hash(rime_lmdg_grammar, "mirror")
+    expected_pack_keys = %w[
+      asset asset_download_url bytes release repository sha256
+    ]
+    fail_lock("unexpected ZIME model mirror identity shape") unless
+      mirror.keys.sort == expected_pack_keys
+    validate_repository(mirror, "rime_lmdg_grammar.mirror")
+    validate_release_download(mirror, "ZIME model mirror")
+    unless require_string(mirror, "repository") == "https://github.com/zgat/ZIME.git"
+      fail_lock("the grammar mirror must be owned by zgat/ZIME")
+    end
+    unless require_string(mirror, "release").match?(/\Av[0-9]+\.[0-9]+\.[0-9]+\z/) &&
+           %w[asset bytes sha256].all? { |key| mirror.fetch(key) == rime_lmdg_grammar.fetch(key) }
+      fail_lock("the fixed ZIME mirror must contain the exact reviewed upstream model")
+    end
   end
   lock
 rescue Errno::ENOENT

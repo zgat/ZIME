@@ -9,9 +9,11 @@ struct MacOSKeyCodesTests {
     let modifiers: UInt32
   }
 
-  static func main() {
+  static func main() throws {
     verifyModifierTransitionState()
     verifyComposingKeypadEquivalents()
+    verifyNativeTextEvents()
+    try verifyNativeKeyboardComposition()
     require(
       SquirrelKeycode.osxKeycodeToRime(
         keycode: UInt16(kVK_LeftArrow), keychar: nil, shift: false, caps: false)
@@ -47,6 +49,100 @@ struct MacOSKeyCodesTests {
 }
 
 private extension MacOSKeyCodesTests {
+
+  private static func verifyNativeTextEvents() {
+    func input(
+      _ characters: String, ignoring: String,
+      key: Int = kVK_ANSI_E, modifiers: NSEvent.ModifierFlags = []
+    ) -> (keycode: UInt32, nativeText: Bool) {
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: modifiers,
+        timestamp: 0, windowNumber: 0, context: nil,
+        characters: characters, charactersIgnoringModifiers: ignoring,
+        isARepeat: false, keyCode: UInt16(key))!
+      return SquirrelKeycode.osxKeyEventToRime(event)
+    }
+    for text in ["é", "e\u{0301}", "eé", "^x"] {
+      let result = input(text, ignoring: "e")
+      require(result.keycode == UInt32(XK_VoidSymbol) && result.nativeText,
+        "native text was reduced to its unmodified ASCII letter")
+    }
+    let optionText = input("∫", ignoring: "b", key: kVK_ANSI_B, modifiers: [.option])
+    require(optionText.keycode == UInt32(XK_b) && optionText.nativeText,
+      "Option binding lost Rime priority or its native text fallback")
+    let deadKey = input("", ignoring: "e", modifiers: [.option])
+    require(deadKey.keycode == UInt32(XK_e) && !deadKey.nativeText,
+      "empty dead-key prefix became completed native text")
+    let imkDeadKey = input("´", ignoring: "´", modifiers: [.option])
+    require(imkDeadKey.keycode == UInt32(XK_e) && imkDeadKey.nativeText,
+      "IMK spacing-accent payload hid the Option-e binding")
+    let empty = input("", ignoring: "")
+    require(empty.keycode == UInt32(XK_VoidSymbol) && !empty.nativeText,
+      "empty text manufactured a dead-key fact")
+    for flags: NSEvent.ModifierFlags in [[.command], [.control]] {
+      let shortcut = input("é", ignoring: "e", modifiers: flags)
+      require(shortcut.keycode == UInt32(XK_e) && !shortcut.nativeText,
+        "Command/Control shortcut became native text")
+    }
+    let punctuation = input("!", ignoring: "1", key: kVK_ANSI_1, modifiers: [.shift])
+    require(punctuation.keycode == UInt32(XK_exclam) && !punctuation.nativeText,
+      "shifted punctuation lost its actual character")
+    let arrow = input("\u{F702}", ignoring: "\u{F702}", key: kVK_LeftArrow)
+    require(arrow.keycode == UInt32(XK_Left) && !arrow.nativeText,
+      "physical cursor key became native Unicode text")
+  }
+
+  private static func verifyNativeKeyboardComposition() throws {
+    // Read an installed layout without selecting an input source or changing
+    // preferences. Test the real Apple translation state, not accent mappings.
+    let composer = try SquirrelNativeKeyboardComposer(keyboardLayoutName: "com.apple.keylayout.ABC")
+    func key(
+      _ code: Int, modifiers: NSEvent.ModifierFlags = [], isARepeat: Bool = false
+    ) throws -> String {
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: modifiers,
+        timestamp: 0, windowNumber: 0, context: nil, characters: "",
+        charactersIgnoringModifiers: "", isARepeat: isARepeat, keyCode: UInt16(code))!
+      return try composer.translate(event)
+    }
+    func acutePrefix() throws {
+      let text = try key(kVK_ANSI_E, modifiers: [.option])
+      require(text.isEmpty && composer.isComposing, "Option-e did not begin native composition")
+    }
+    try acutePrefix()
+    try require(try composer.preview() == "´" && composer.isComposing, "preview consumed the accent")
+    try require(try key(kVK_ANSI_E, modifiers: [.option], isARepeat: true) == "" && composer.isComposing,
+      "prefix autorepeat emitted an unwanted spacing accent")
+    try require(try key(kVK_ANSI_E) == "é" && !composer.isComposing, "Option-e e lost its accent")
+    try require(try key(kVK_ANSI_E, isARepeat: true) == "é" && !composer.isComposing,
+      "completed accent autorepeat lost platform metadata")
+    try require(try key(kVK_ANSI_E) == "e" && !composer.isComposing, "new key reused completed accent")
+    try acutePrefix()
+    try require(try key(kVK_Space) == "´" && !composer.isComposing, "Space did not finish spacing accent")
+    try acutePrefix()
+    try require(try key(kVK_ANSI_X) == "´x" && !composer.isComposing, "multi-character output was truncated")
+    try acutePrefix()
+    try require(try key(kVK_ANSI_E, modifiers: [.option]) == "´" && composer.isComposing,
+      "repeated dead key lost its next composition")
+    try require(try key(kVK_ANSI_E) == "é" && !composer.isComposing, "repeated prefix lost final accent")
+    for flags: NSEvent.ModifierFlags in [[.shift], [.capsLock], [.shift, .capsLock]] {
+      try acutePrefix()
+      try require(try key(kVK_ANSI_E, modifiers: flags) == "É" && !composer.isComposing,
+        "native composition lost Shift/Caps Lock")
+    }
+    try acutePrefix()
+    try require(try composer.finish() == "´" && !composer.isComposing, "finish discarded spacing accent")
+    try require(try composer.finish() == "", "idle finish inserted Space")
+    try acutePrefix()
+    composer.reset()
+    try require(try key(kVK_ANSI_E) == "e" && !composer.isComposing, "reset leaked accent into next client")
+    do {
+      _ = try SquirrelNativeKeyboardComposer(keyboardLayoutName: "invalid.test.keyboard-layout")
+      require(false, "missing explicit layout silently selected another layout")
+    } catch SquirrelNativeKeyboardComposer.TranslationError.keyboardLayoutUnavailable(let identifier) {
+      require(identifier == "invalid.test.keyboard-layout", "missing-layout error lost its identifier")
+    }
+  }
 
   private static func verifyModifierTransitionState() {
     verifySingleShiftTransport(
@@ -329,10 +425,10 @@ private extension MacOSKeyCodesTests {
   }
 
   private static func require(
-    _ condition: @autoclosure () -> Bool,
+    _ condition: @autoclosure () throws -> Bool,
     _ message: String
-  ) {
-    guard condition() else {
+  ) rethrows {
+    guard try condition() else {
       FileHandle.standardError.write(Data("MacOSKeyCodesTests: FAIL: \(message)\n".utf8))
       exit(EXIT_FAILURE)
     }

@@ -113,4 +113,6 @@ rg -Fq 'git submodule update --init --depth 1 --jobs 6 --progress' "${installer}
   exit 1
 }
 
+ruby "${repo_root}/tests/verify_locked_grammar_model.rb"
+
 echo "verify_locked_release_asset: PASS"

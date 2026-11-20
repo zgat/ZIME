@@ -1,6 +1,6 @@
 --- a/dicts/jichu.dict.yaml
 +++ b/dicts/jichu.dict.yaml
-@@ -311258,25 +311258,19 @@
+@@ -335337,25 +335337,19 @@
  更奢华	gèng shē huá	428
  更深吧	gēng shēn ba	284
  更甚吧	gèng shèn ba	175
@@ -26,23 +26,23 @@
  庚申月	gēng shēn yuè	306
  更甚者	gèng shèn zhě	458
  更甚至	gèng shèn zhì	720
-@@ -311603,7 +311597,6 @@
- 哽咽着	gěng yè zhe	364
- 更衣吧	gēng yī ba	374
- 更一般	gèng yì bān	914
+@@ -335693,7 +335687,6 @@
+ 耕一遍	gēng yí biàn	42
+ 更衣处	gēng yī chù	30
+ 更衣凳	gēng yī dèng	46
 -更易懂	gēng yì dǒng	634
+ 更衣费	gēng yī fèi	46
  更衣柜	gēng yī guì	31
  更衣间	gēng yī jiān	69
- 更衣镜	gēng yī jìng	234
-@@ -311720,7 +311713,6 @@
+@@ -335812,7 +335805,6 @@
  更珍惜	gèng zhēn xī	756
  更真挚	gèng zhēn zhì	378
  更正吧	gēng zhèng ba	220
 -更正常	gēng zhèng cháng	594
+ 耕整地	gēng zhěng dì	42
  更正后	gēng zhèng hòu	31
  耕整机	gēng zhěng jī	297
- 更正教	gēng zhèng jiào	495
-@@ -888587,17 +888579,12 @@
+@@ -942058,17 +942050,12 @@
  更上一层	gèng shàng yī céng	358
  更上一级	gèng shàng yì jí	374
  更少的钱	gèng shǎo de qián	675
@@ -60,7 +60,7 @@
  更甚一筹	gèng shèn yì chóu	518
  庚申之变	gēng shēn zhī biàn	194
  更省空间	gèng shěng kōng jiān	91
-@@ -888647,32 +888634,21 @@
+@@ -942118,32 +942105,21 @@
  更听不到	gèng tīng bú dào	243
  更退一步	gèng tuì yí bù	234
  更忘不了	gèng wàng bù liǎo	25
@@ -93,7 +93,7 @@
  更为艰巨	gēng wéi jiān jù	387
  更为健康	gēng wéi jiàn kāng	616
  更为艰难	gēng wéi jiān nán	572
-@@ -888684,7 +888660,6 @@
+@@ -942155,7 +942131,6 @@
  更为精彩	gēng wéi jīng cǎi	549
  更为经济	gēng wéi jīng jì	590
  更为精致	gēng wéi jīng zhì	630
@@ -101,7 +101,7 @@
  更为均匀	gēng wéi jūn yún	396
  更为可靠	gēng wéi kě kào	630
  更为科学	gēng wéi kē xué	693
-@@ -888694,29 +888669,21 @@
+@@ -942165,29 +942140,21 @@
  更为立体	gēng wéi lì tǐ	558
  更为理想	gēng wéi lǐ xiǎng	85
  更为理性	gēng wéi lǐ xìng	603
@@ -131,7 +131,7 @@
  更为谁羞	gēng wéi shuí xiū	76
  更为通透	gēng wéi tōng tòu	306
  更为突出	gēng wéi tū chū	490
-@@ -888730,21 +888697,16 @@
+@@ -942201,21 +942168,16 @@
  更为详细	gēng wéi xiáng xì	371
  更为醒目	gēng wéi xǐng mù	392
  更为凶猛	gēng wéi xiōng měng	356
@@ -153,7 +153,7 @@
  更温暖的	gèng wēn nuǎn de	518
  更妩媚的	gèng wǔ mèi de	52
  更无人问	gèng wú rén wèn	212
-@@ -1439875,7 +1439837,6 @@
+@@ -1506012,7 +1505974,6 @@
  更全面的服务	gèng quán miàn de fú wù	10
  更全面的了解	gèng quán miàn de liǎo jiě	10
  更上微火消解	gèng shàng wēi huǒ xiāo jiě	10
@@ -161,7 +161,7 @@
  更深的地下城	gēng shēn de dì xià chéng	10
  更是变本加厉	gèng shì biàn běn jiā lì	10
  更是不计其数	gèng shì bú jì qí shù	10
-@@ -1485727,7 +1485688,6 @@
+@@ -1551118,7 +1551079,6 @@
  更容易让人接受	gèng róng yì ràng rén jiē shòu	10
  更上火微一二沸	gèng shàng huǒ wēi yī èr fèi	10
  更烧高烛照红妆	gèng shāo gāo zhú zhào hóng zhuāng	10
@@ -171,7 +171,7 @@
  更深月色半人家	gēng shēn yuè sè bàn rén jiā	10
 --- a/dicts/cuoyin.dict.yaml
 +++ b/dicts/cuoyin.dict.yaml
-@@ -171,7 +171,6 @@
+@@ -172,7 +172,6 @@
  安徽省六安市	ān huī shěng liù ān shì	1	ān huī shěng lù ān shì
  南京市六合区	nán jīng shì liù hé qū	1	nán jīng shì lù hé qū
  螺蛳粉	luó shī fěn	150	螺蛳(sī)粉
