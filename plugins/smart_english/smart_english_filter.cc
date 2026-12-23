@@ -222,6 +222,7 @@ an<Candidate> ProjectSmartEnglishCandidate(
     const InteractionOptions& options,
     const SpacingState& spacing,
     CaseStyle requested_case,
+    bool typed_lowercase_i,
     bool sentence_boundary) {
   if (!candidate || candidate->type() == kMixedCandidateType) return candidate;
   const auto genuine = Candidate::GetGenuineCandidate(candidate);
@@ -234,12 +235,15 @@ an<Candidate> ProjectSmartEnglishCandidate(
   string comment = genuine->comment();
   const bool raw = IsRawCandidate(candidate);
   if (!raw) {
-    const CaseStyle case_style =
-        requested_case == CaseStyle::kUnchanged &&
-                options.sentence_capitalization && sentence_boundary &&
-                IsSmartEnglishCandidateOrigin(candidate)
-            ? CaseStyle::kCapitalized
-            : requested_case;
+    // Only capitalize the pronoun and its contractions for a lowercase i.
+    const bool pronoun = typed_lowercase_i &&
+        (text == "i" || text.rfind("i'", 0) == 0 || text.rfind("i ", 0) == 0);
+    const bool capitalize_sentence = options.sentence_capitalization &&
+        sentence_boundary && IsSmartEnglishCandidateOrigin(candidate);
+    CaseStyle case_style = requested_case;
+    if (case_style == CaseStyle::kUnchanged && (pronoun || capitalize_sentence)) {
+      case_style = CaseStyle::kCapitalized;
+    }
     const bool typed_pinyin_projection =
         genuine->type() == "linnet_pinyin";
     text = ApplyCase(text, case_style, typed_pinyin_projection);
@@ -560,16 +564,6 @@ an<Translation> SmartEnglishFilter::Apply(an<Translation> translation,
     translation->Next();
   }
 
-  const auto context_tokens =
-      ParseContext(context->get_property(rime::predict::kContextProperty));
-  const string previous =
-      context_tokens.empty() ? string() : context_tokens.back();
-  const auto bigrams = options_.learning_enabled
-                           ? SessionBigrams::Load(
-                                 context->get_property(kBigramProperty))
-                           : SessionBigrams{};
-  const auto static_ranks = index_.LookupStaticOrdinals(
-      context->get_property(rime::predict::kStaticKeyProperty));
   bool has_exact = false, has_ambiguous_english = false,
        has_pinyin = false, has_mixed = false;
   for (auto& item : candidates) {
@@ -592,13 +586,6 @@ an<Translation> SmartEnglishFilter::Apply(an<Translation> translation,
     has_exact = has_exact || item.exact;
     has_ambiguous_english = has_ambiguous_english || item.ambiguous_english;
     has_mixed = has_mixed || item.mixed;
-    item.session_count = previous.empty() || item.word.empty()
-                             ? 0
-                             : bigrams.Count(previous, item.word);
-    const auto static_rank = static_ranks.find(item.word);
-    if (static_rank != static_ranks.end()) {
-      item.static_rank = static_rank->second;
-    }
   }
   // Exact English spelling precedes its derived aliases in the cold-start
   // order. Stay inside same-span English runs: do not cross Chinese, custom
@@ -718,8 +705,28 @@ an<Translation> SmartEnglishFilter::Apply(an<Translation> translation,
       return has_exact ? !item.mixed : item.mixed;
     });
   }
-  if (!is_pinyin_flow && has_exact) {
-    if (promote_exact && schema_id_ == kSmartEnglishSchema) {
+  const bool ordinary_english =
+      schema_id_ == kSmartEnglishSchema && !input_word.empty() && !is_code_token;
+  if (!is_pinyin_flow && (has_exact || ordinary_english)) {
+    if (ordinary_english) {
+      // Only ordinary completions use context. Keep bilingual ranking independent.
+      const auto static_ranks = index_.LookupStaticOrdinals(
+          context->get_property(rime::predict::kStaticKeyProperty));
+      string previous;
+      if (options_.learning_enabled) {
+        const auto tokens =
+            ParseContext(context->get_property(rime::predict::kContextProperty));
+        if (!tokens.empty()) previous = tokens.back();
+      }
+      const auto bigrams = previous.empty()
+                               ? SessionBigrams{}
+                               : SessionBigrams::Load(context->get_property(kBigramProperty));
+      for (auto& item : candidates) {
+        if (item.raw || item.exact || item.word.empty()) continue;
+        if (!previous.empty()) item.session_count = bigrams.Count(previous, item.word);
+        const auto rank = static_ranks.find(item.word);
+        if (rank != static_ranks.end()) item.static_rank = rank->second;
+      }
       std::stable_sort(candidates.begin(), candidates.end(),
                        [](const auto& left, const auto& right) {
         const auto left_group = left.raw ? 0 : left.exact ? 1 : 2;
@@ -830,9 +837,10 @@ an<Translation> SmartEnglishFilter::Apply(an<Translation> translation,
   const bool sentence_boundary = SentenceBoundaryObserved(context);
   const CandidateProjector projector =
       [index = index_, options = options_, spacing, requested_case,
+       typed_lowercase_i = ranking_input == "i",
        sentence_boundary](const an<Candidate>& candidate) {
         return ProjectSmartEnglishCandidate(candidate, index, options, spacing,
-                                            requested_case,
+                                            requested_case, typed_lowercase_i,
                                             sentence_boundary);
       };
   // A partial Chinese match is not a whole-input candidate. When there is no

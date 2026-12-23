@@ -958,8 +958,10 @@ struct SettingsDataCoordinatorTests {
         fail("a pre-manifest backup failure left its transaction behind")
       }
 
+      // Case-distinct shortcuts are valid. A corrupt import fingerprint must
+      // fail after pause, without replacing either of the existing shortcuts.
       let mergeFailureSentinel = Data(
-        "# Rime table\n# coding: utf-8\none\tx;Key\ntwo\tx;key\n".utf8)
+        "#@/linnet_hallelujah_fingerprint\tinvalid\none\tx;Key\ntwo\tx;key\n".utf8)
       let mergeFailureTable = live.appending(path: LinnetPersonalDataStore.expansionsFile)
       try mergeFailureSentinel.write(to: mergeFailureTable)
       let mergeFailureTransactions = Set(
@@ -975,9 +977,9 @@ struct SettingsDataCoordinatorTests {
       requestOrder.releaseDelayedPauseTerminal()
       do {
         _ = try await mergeFailureTask.value
-        fail("a duplicate normalized destination passed Hallelujah merge")
+        fail("an invalid import fingerprint passed Hallelujah merge")
       } catch SettingsDataCoordinator.Failure.invalidOperation(let detail) {
-        guard detail.contains("Hallelujah") else {
+        guard detail.contains("Hallelujah"), detail.contains("invalidExistingTable") else {
           fail("post-pause Hallelujah merge lost its typed failure")
         }
       }

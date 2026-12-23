@@ -44,3 +44,7 @@ wanxiang	温庭筠	wēn tíng jūn	wēn tíng yún	“筠”在温庭筠姓名�
 rime_ice	丙泊酚注射液	bǐng pō fēn zhù shè yè	bǐng bó fēn zhù shè yè	药名“丙泊酚”的“泊”应读bó；锁定rime-ice源误标pō	full=bingbofenzhusheye; old-code-absent
 rime_ice	希尔瓦娜斯	xi er wa na si	xī ěr wǎ nà sī	锁定ext源只有无声调拼音；逐字多音统计推断不作为接纳证据	full=xierwanasi; reviewed-only
 rime_ice	希尔瓦娜斯风行者	xi er wa na si feng xing zhe	xī ěr wǎ nà sī fēng xíng zhě	锁定ext源只有无声调拼音；专名扩展必须沿用人工审读读音	full=xierwanasifengxingzhe; reviewed-only
+wanxiang	更为安全	gèng wèi ān quán	gèng wéi ān quán	比较副词“更为”的“为”误标为wèi	full=gengweianquan; old-code-absent
+wanxiang	更为方便	gèng wèi fāng biàn	gèng wéi fāng biàn	比较副词“更为”的“为”误标为wèi	full=gengweifangbian; old-code-absent
+wanxiang	更为普遍	gèng wèi pǔ biàn	gèng wéi pǔ biàn	比较副词“更为”的“为”误标为wèi	full=gengweipubian; old-code-absent
+wanxiang	更为有效	gèng wèi yǒu xiào	gèng wéi yǒu xiào	比较副词“更为”的“为”误标为wèi	full=gengweiyouxiao; old-code-absent

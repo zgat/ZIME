@@ -375,11 +375,9 @@ extension HallelujahSubstitutionImporter {
 
   private static func validateValue(_ value: String, row: Int) throws {
     guard !value.isEmpty else { throw Failure.emptyValue(row: row) }
-    guard
-      !value.unicodeScalars.contains(where: {
-        $0 == "\n" || $0 == "\r" || $0 == "\t" || $0.value == 0
-      })
-    else { throw Failure.unrepresentableValue(row: row) }
+    guard LinnetPersonalDataStore.validValue(value) else {
+      throw Failure.unrepresentableValue(row: row)
+    }
   }
 
   private static func contentFingerprint(
@@ -452,21 +450,23 @@ extension HallelujahSubstitutionImporter {
     control: OperationControl,
     accumulator: inout ExistingTableAccumulator
   ) throws {
-    var cursor = contents.startIndex
+    // Swift treats CRLF as one Character. Scan UTF-8 so LF always ends a row.
+    let bytes = contents.utf8
+    var cursor = bytes.startIndex
     var lineNumber = 0
-    while cursor < contents.endIndex {
+    while cursor < bytes.endIndex {
       try control.checkpoint()
       lineNumber += 1
       guard lineNumber <= maximumRows + 128 else { throw Failure.tooManyRows }
-      let newline = contents[cursor...].firstIndex(of: "\n")
-      let lineEnd = newline ?? contents.endIndex
-      let lineSlice = contents[cursor..<lineEnd]
-      cursor = newline.map { contents.index(after: $0) } ?? contents.endIndex
-      guard lineSlice.utf8.count <= maximumFieldBytes * 3 + 2 else {
+      let newline = bytes[cursor...].firstIndex(of: 0x0a)
+      var lineSlice = bytes[cursor..<(newline ?? bytes.endIndex)]
+      cursor = newline.map { bytes.index(after: $0) } ?? bytes.endIndex
+      if lineSlice.last == 0x0d { lineSlice = lineSlice.dropLast() }
+      guard lineSlice.count <= maximumFieldBytes * 3 + 2,
+        let line = String(bytes: lineSlice, encoding: .utf8)
+      else {
         throw Failure.invalidExistingTable(line: lineNumber)
       }
-      let rawLine = String(lineSlice)
-      let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
       try parseExistingLine(line, lineNumber: lineNumber, accumulator: &accumulator)
     }
   }
@@ -478,7 +478,7 @@ extension HallelujahSubstitutionImporter {
   ) throws {
     if line.isEmpty { return }
     if accumulator.commentsEnabled {
-      if line == "# no comment" {
+      if line.trimmingCharacters(in: .whitespaces) == "# no comment" {
         accumulator.commentsEnabled = false
         return
       }
@@ -490,11 +490,11 @@ extension HallelujahSubstitutionImporter {
     let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
     guard [2, 3].contains(fields.count),
       fields.allSatisfy({ $0.utf8.count <= maximumFieldBytes }),
-      !fields[0].isEmpty, fields[1].hasPrefix("x;"),
-      let trigger = normalizeTrigger(String(fields[1].dropFirst(2)))
+      !fields[0].isEmpty, LinnetPersonalDataStore.isValidExpansionTrigger(fields[1])
     else {
       throw Failure.invalidExistingTable(line: lineNumber)
     }
+    let trigger = fields[1]
     try validateValue(fields[0], row: lineNumber)
     guard accumulator.entries[trigger] == nil else {
       throw Failure.duplicateExistingTrigger(trigger)

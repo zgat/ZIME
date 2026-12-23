@@ -254,19 +254,21 @@ done
 patch --batch --forward --fuzz=0 -s -d "${scratch}" -p1 < "${source_patch}" ||
   fail "the reviewed source patch does not apply exactly"
 
-# The 42-row ledger is historical review evidence, not an instruction to delete
-# 42 rows from every future upstream. The pinned Base already corrects 乂; the other 41
-# bad pairs still need the exact patch, including two phrases moved into jichu.
+# Retain the historical wrong readings even after upstream fixes them. Four
+# phrases replaced gēng wéi with gèng wèi, and still need gèng wéi.
 # Compare every projected byte against an independent ledger-only removal so a
 # rebased patch cannot silently modify unrelated readings, weights or metadata.
 ruby -rcsv -rdigest - "${scratch}" "${wanxiang_data_root}" <<'RUBY' || fail "the reviewed patch changed more than accepted wrong-code rows"
 scratch, supplemental_root = ARGV
 rows = CSV.read("data/chinese/overrides/reviewed_pronunciations.tsv",
                 headers: true, col_sep: "\t").select { |row| row["source"] == "wanxiang" }
-abort "the historical pronunciation ledger changed" unless rows.length == 42
+abort "the pronunciation ledger changed" unless rows.length == 46
 retired = rows.to_h { |row| [[row["text"], row["current_code"]], row["corrected_code"]] }
-abort "the pronunciation ledger contains duplicate bad pairs" unless retired.length == 42
+abort "the pronunciation ledger contains duplicate bad pairs" unless retired.length == rows.length
 corrected_pairs = rows.to_h { |row| [[row["text"], row["corrected_code"]], row["text"]] }
+abort "reviewed pronunciation targets changed" unless corrected_pairs.length == 42
+upstream_owned = %w[乂 更深处 更为高效 更为重要]
+changed_tone = %w[更为安全 更为方便 更为普遍 更为有效]
 source_tables = {
   "upstreams/rime-wanxiang" => %w[zi jichu cuoyin duoyin diming mingren yiren],
   supplemental_root => %w[shici yixue huaxue yaopin wuzhong taifeng fangyan],
@@ -281,7 +283,9 @@ source_tables.each do |root, tables|
       abort "invalid source encoding: #{table}" unless line.valid_encoding?
       fields = line.chomp.split("\t", 3)
       pair = fields.first(2)
-      corrected[corrected_pairs.fetch(pair)] += 1 if corrected_pairs.key?(pair)
+      if corrected_pairs.key?(pair) && %w[zi jichu cuoyin duoyin diming].include?(table)
+        corrected[corrected_pairs.fetch(pair)] += 1
+      end
       if retired.key?(pair)
         removed[pair] += 1
         next
@@ -296,13 +300,15 @@ source_tables.each do |root, tables|
 end
 rows.each do |row|
   pair = [row["text"], row["current_code"]]
-  expected_count = row["text"] == "乂" ? 0 : 1
+  superseded = upstream_owned.include?(row["text"]) ||
+    (changed_tone.include?(row["text"]) && row["current_code"].start_with?("gēng wéi "))
+  expected_count = superseded ? 0 : 1
   abort "reviewed wrong-code source moved or changed: #{row['text']}" unless
     removed[pair] == expected_count
 end
-abort "upstream's corrected 乂 reading was lost" unless corrected.fetch("乂", 0).positive?
-abort "the current patch must remove exactly 41 bad rows" unless removed.values.sum == 41
-puts "reviewed source patch: PASS (42 historical pairs; 41 exact removals; upstream-corrected 乂 preserved)"
+abort "corrected Base readings lost or duplicated" unless corrected == upstream_owned.to_h { |word| [word, 1] }
+abort "the current patch must remove exactly 38 bad rows" unless removed.values.sum == 38
+puts "reviewed source patch: PASS (46 retired readings; 38 exact removals; 4 Base-owned corrections)"
 RUBY
 
 [[ -d data/plum/dicts && ! -L data/plum/dicts ]] ||
@@ -388,9 +394,8 @@ known = Set.new
 end
 expected = original.reject { |text, _, _| known.include?(text) }
   .map { |text, code, weight| [text, code, [weight, 1].min] }
-# This reviewed snapshot owns 65 more old name headwords than the prior Base;
-# their new readings/frequencies must win instead of surviving in the fallback.
-abort "missing-name acceptance count changed" unless expected.length == 18_103
+# Current headwords and their frequencies must win over historical names.
+abort "missing-name acceptance count changed" unless expected.length == 18_100
 projected_path = "data/plum/dicts/legacy_names.dict.yaml"
 abort "name fallback is missing, linked or nonregular" unless
   File.file?(projected_path) && !File.symlink?(projected_path) && File.stat(projected_path).nlink == 1
@@ -411,8 +416,8 @@ RUBY
 awk -F '\t' 'NR > 1 && $1 == "wanxiang" { print $2 "\t" $3 }' \
   data/chinese/overrides/reviewed_pronunciations.tsv |
   LC_ALL=C sort > "${scratch}/retired.tsv"
-[[ "$(wc -l < "${scratch}/retired.tsv" | tr -d ' ')" == 42 ]] ||
-  fail "the retired Wanxiang wrong-code set is not exactly 42 rows"
+[[ "$(wc -l < "${scratch}/retired.tsv" | tr -d ' ')" == 46 ]] ||
+  fail "the retired Wanxiang wrong-code set is not exactly 46 rows"
 
 for table in "${base_tables[@]}" "${supplemental_tables[@]}"; do
   awk -F '\t' 'NF >= 2 { print $1 "\t" $2 }' \
@@ -424,17 +429,18 @@ comm -12 "${scratch}/retired.tsv" "${scratch}/patched-pairs.tsv" \
   fail "a reviewed wrong-code row remains after the exact source patch"
 
 {
-  awk -F '\t' 'NR > 1 { print $2 "\t" $4 }' \
+  # The four Base-owned corrections are available even without Extended.
+  awk -F '\t' 'NR > 1 && $2 !~ /^(乂|更深处|更为高效|更为重要)$/ { print $2 "\t" $4 }' \
     data/chinese/overrides/reviewed_pronunciations.tsv
   awk -F '\t' 'NR > 1 { print $1 "\t" $2 }' \
     data/chinese/overrides/reviewed_rankings.tsv
-} | LC_ALL=C sort > "${scratch}/expected-reviewed.tsv"
+} | LC_ALL=C sort -u > "${scratch}/expected-reviewed.tsv"
 awk -F '\t' '
   $0 == "..." { body = 1; next }
   body && $0 !~ /^#/ && NF >= 3 { print $1 "\t" $2 }
 ' "${reviewed_dictionary}" | LC_ALL=C sort > "${scratch}/actual-reviewed.tsv"
-[[ "$(wc -l < "${scratch}/actual-reviewed.tsv" | tr -d ' ')" == 57 ]] ||
-  fail "the reviewed dictionary must contain exactly 57 accepted rows"
+[[ "$(wc -l < "${scratch}/actual-reviewed.tsv" | tr -d ' ')" == 53 ]] ||
+  fail "the reviewed dictionary must contain exactly 53 local rows"
 diff -u "${scratch}/expected-reviewed.tsv" "${scratch}/actual-reviewed.tsv" >/dev/null ||
   fail "the reviewed dictionary diverges from the accepted pronunciation/ranking ledgers"
 

@@ -66,7 +66,7 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate {
   var cancelledBeforePause: [UUID: Date] = [:]
   // Runtime lifecycle guards for the pinned librime-lua lifetime patch:
   // isRimeRunning tracks one initialized runtime so RimeFinalize runs at most
-  // once per startRime; isRimeInputSuspended is the single input gate across
+  // once per startReadyRuntime; isRimeInputSuspended is the single input gate across
   // finalization and fail-closed in-process configuration recovery.
   var isRimeRunning = false
   var isRimeInputSuspended = false

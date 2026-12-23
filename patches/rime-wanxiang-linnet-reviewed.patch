@@ -1,32 +1,32 @@
 --- a/dicts/jichu.dict.yaml
 +++ b/dicts/jichu.dict.yaml
-@@ -335337,25 +335337,19 @@
+@@ -334722,25 +334722,20 @@
  更奢华	gèng shē huá	428
  更深吧	gēng shēn ba	284
  更甚吧	gèng shèn ba	175
 -更深层	gēng shēn céng	1178
  更深沉	gēng shēn chén	594
--更深处	gēng shēn chù	657
+ 更深处	gèng shēn chù	657
  更深地	gēng shēn de	639
- 更深度	gēng shēn dù	424
+ 更深度	gèng shēn dù	424
 -更深厚	gēng shēn hòu	621
  庚申猴	gēng shēn hóu	285
 -更深刻	gēng shēn kè	2898
  更深了	gēng shēn le	389
  更神秘	gèng shén mì	549
  庚申年	gēng shēn nián	22
- 更深切	gēng shēn qiè	634
+ 更深切	gèng shēn qiè	634
  庚申日	gēng shēn rì	13
 -更深入	gēng shēn rù	3316
  更审慎	gèng shěn shèn	400
  更神圣	gèng shén shèng	392
  更深邃	gēng shēn suì	558
- 更甚于	gèng shèn yú	292
+ 更甚于	gèng shén yú	292
 -更深远	gēng shēn yuǎn	752
  庚申月	gēng shēn yuè	306
  更甚者	gèng shèn zhě	458
  更甚至	gèng shèn zhì	720
-@@ -335693,7 +335687,6 @@
+@@ -335078,7 +335073,6 @@
  耕一遍	gēng yí biàn	42
  更衣处	gēng yī chù	30
  更衣凳	gēng yī dèng	46
@@ -34,7 +34,7 @@
  更衣费	gēng yī fèi	46
  更衣柜	gēng yī guì	31
  更衣间	gēng yī jiān	69
-@@ -335812,7 +335805,6 @@
+@@ -335197,7 +335191,6 @@
  更珍惜	gèng zhēn xī	756
  更真挚	gèng zhēn zhì	378
  更正吧	gēng zhèng ba	220
@@ -42,8 +42,8 @@
  耕整地	gēng zhěng dì	42
  更正后	gēng zhèng hòu	31
  耕整机	gēng zhěng jī	297
-@@ -942058,17 +942050,12 @@
- 更上一层	gèng shàng yī céng	358
+@@ -940257,17 +940250,12 @@
+ 更上一层	gèng shàng yì céng	358
  更上一级	gèng shàng yì jí	374
  更少的钱	gèng shǎo de qián	675
 -更深层次	gēng shēn céng cì	2876
@@ -52,20 +52,20 @@
  更深人静	gēng shēn rén jìng	3
 -更深入地	gēng shēn rù dì	1228
 -更深入点	gēng shēn rù diǎn	25
- 更深夜半	gèng shēn yè bàn	50
+ 更深夜半	gēng shēn yè bàn	50
  更深夜静	gēng shēn yè jìng	225
- 更深夜阑	gèng shēn yè lán	3
+ 更深夜阑	gēng shēn yè lán	3
 -更深一步	gēng shēn yí bù	680
 -更深一层	gēng shēn yì céng	575
  更甚一筹	gèng shèn yì chóu	518
  庚申之变	gēng shēn zhī biàn	194
  更省空间	gèng shěng kōng jiān	91
-@@ -942118,32 +942105,21 @@
+@@ -940317,19 +940305,12 @@
  更听不到	gèng tīng bú dào	243
  更退一步	gèng tuì yí bù	234
  更忘不了	gèng wàng bù liǎo	25
--更为安全	gēng wéi ān quán	788
- 更为保守	gēng wéi bǎo shǒu	518
+-更为安全	gèng wèi ān quán	788
+ 更为保守	gèng wèi bǎo shǒu	518
 -更为便捷	gēng wéi biàn jié	806
  更为不利	gēng wéi bú lì	490
  更为彻底	gēng wéi chè dǐ	518
@@ -74,13 +74,13 @@
  更为抽象	gēng wéi chōu xiàng	428
 -更为出色	gēng wéi chū sè	806
  更为独到	gēng wéi dú dào	225
--更为方便	gēng wéi fāng biàn	783
+-更为方便	gèng wèi fāng biàn	783
 -更为丰富	gēng wéi fēng fù	927
 -更为复杂	gēng wéi fù zá	1017
  更为概括	gēng wéi gài kuò	207
- 更为高级	gēng wéi gāo jí	500
--更为高效	gēng wéi gāo xiào	702
- 更为公平	gēng wéi gōng píng	544
+ 更为高级	gèng wéi gāo jí	500
+ 更为高效	gèng wéi gāo xiào	702
+@@ -940337,12 +940318,9 @@
  更为古老	gēng wéi gǔ lǎo	436
  更为关注	gēng wéi guān zhù	630
  更为广阔	gēng wéi guǎng kuò	292
@@ -91,9 +91,9 @@
  更为激进	gēng wéi jī jìn	634
 -更为简单	gēng wéi jiǎn dān	747
  更为艰巨	gēng wéi jiān jù	387
- 更为健康	gēng wéi jiàn kāng	616
+ 更为健康	gèng wèi jiàn kāng	616
  更为艰难	gēng wéi jiān nán	572
-@@ -942155,7 +942131,6 @@
+@@ -940354,7 +940332,6 @@
  更为精彩	gēng wéi jīng cǎi	549
  更为经济	gēng wéi jīng jì	590
  更为精致	gēng wéi jīng zhì	630
@@ -101,7 +101,7 @@
  更为均匀	gēng wéi jūn yún	396
  更为可靠	gēng wéi kě kào	630
  更为科学	gēng wéi kē xué	693
-@@ -942165,29 +942140,21 @@
+@@ -940364,29 +940341,21 @@
  更为立体	gēng wéi lì tǐ	558
  更为理想	gēng wéi lǐ xiǎng	85
  更为理性	gēng wéi lǐ xìng	603
@@ -112,9 +112,9 @@
  更为浓厚	gēng wéi nóng hòu	432
  更为平衡	gēng wéi píng héng	428
  更为迫切	gēng wéi pò qiè	57
--更为普遍	gēng wéi pǔ biàn	716
+-更为普遍	gèng wèi pǔ biàn	716
  更为普及	gēng wéi pǔ jí	522
- 更为奇妙	gēng wéi qí miào	338
+ 更为奇妙	gèng wéi qí miào	338
 -更为强大	gēng wéi qiáng dà	810
  更为强烈	gēng wéi qiáng liè	257
  更为抢眼	gēng wéi qiǎng yǎn	414
@@ -125,13 +125,13 @@
 -更为深刻	gēng wéi shēn kè	729
  更为神圣	gēng wéi shén shèng	220
 -更为适合	gēng wéi shì hé	720
- 更为时尚	gēng wéi shí shàng	608
+ 更为时尚	gèng wèi shí shàng	608
  更为适宜	gēng wéi shì yí	554
 -更为舒适	gēng wéi shū shì	752
  更为谁羞	gēng wéi shuí xiū	76
  更为通透	gēng wéi tōng tòu	306
  更为突出	gēng wéi tū chū	490
-@@ -942201,21 +942168,16 @@
+@@ -940400,21 +940369,17 @@
  更为详细	gēng wéi xiáng xì	371
  更为醒目	gēng wéi xǐng mù	392
  更为凶猛	gēng wéi xiōng měng	356
@@ -142,18 +142,18 @@
 -更为严重	gēng wéi yán zhòng	829
  更为友好	gēng wéi yǒu hǎo	459
  更为有利	gēng wéi yǒu lì	688
--更为有效	gēng wéi yǒu xiào	819
+-更为有效	gèng wèi yǒu xiào	819
  更为真实	gēng wéi zhēn shí	684
  更为直观	gēng wéi zhí guān	648
  更为直接	gēng wéi zhí jiē	361
  更为致命	gēng wéi zhì mìng	459
--更为重要	gēng wéi zhòng yào	3982
+ 更为重要	gèng wéi zhòng yào	3982
  更为专业	gēng wéi zhuān yè	698
 -更为准确	gēng wéi zhǔn què	909
  更温暖的	gèng wēn nuǎn de	518
  更妩媚的	gèng wǔ mèi de	52
  更无人问	gèng wú rén wèn	212
-@@ -1506012,7 +1505974,6 @@
+@@ -1503323,7 +1503288,6 @@
  更全面的服务	gèng quán miàn de fú wù	10
  更全面的了解	gèng quán miàn de liǎo jiě	10
  更上微火消解	gèng shàng wēi huǒ xiāo jiě	10
@@ -161,7 +161,7 @@
  更深的地下城	gēng shēn de dì xià chéng	10
  更是变本加厉	gèng shì biàn běn jiā lì	10
  更是不计其数	gèng shì bú jì qí shù	10
-@@ -1551118,7 +1551079,6 @@
+@@ -1547537,7 +1547501,6 @@
  更容易让人接受	gèng róng yì ràng rén jiē shòu	10
  更上火微一二沸	gèng shàng huǒ wēi yī èr fèi	10
  更烧高烛照红妆	gèng shāo gāo zhú zhào hóng zhuāng	10
@@ -171,7 +171,7 @@
  更深月色半人家	gēng shēn yuè sè bàn rén jiā	10
 --- a/dicts/cuoyin.dict.yaml
 +++ b/dicts/cuoyin.dict.yaml
-@@ -172,7 +172,6 @@
+@@ -173,7 +173,6 @@
  安徽省六安市	ān huī shěng liù ān shì	1	ān huī shěng lù ān shì
  南京市六合区	nán jīng shì liù hé qū	1	nán jīng shì lù hé qū
  螺蛳粉	luó shī fěn	150	螺蛳(sī)粉

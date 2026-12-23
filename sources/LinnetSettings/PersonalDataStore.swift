@@ -13,6 +13,10 @@ struct LinnetPersonalData: Equatable, Sendable {
       self.value = value
       self.code = code
     }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.id == rhs.id && lhs.code == rhs.code && lhs.value.utf8.elementsEqual(rhs.value.utf8)
+    }
   }
 
   struct Expansion: Equatable, Identifiable, Sendable {
@@ -24,6 +28,10 @@ struct LinnetPersonalData: Equatable, Sendable {
       self.id = id
       self.value = value
       self.trigger = trigger
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.id == rhs.id && lhs.trigger == rhs.trigger && lhs.value.utf8.elementsEqual(rhs.value.utf8)
     }
   }
 
@@ -242,8 +250,9 @@ extension LinnetPersonalDataStore {
   }
 
   static func validValue(_ value: String) -> Bool {
-    !value.isEmpty && !value.contains("\t") && !value.contains("\n") && !value.contains("\r")
-      && !value.contains("\0")
+    !value.isEmpty && !value.unicodeScalars.contains {
+      $0 == "\t" || $0 == "\n" || $0 == "\r" || $0 == "\0"
+    }
   }
 
   static func fieldIsBounded(_ value: String) -> Bool {
@@ -313,12 +322,12 @@ extension LinnetPersonalDataStore {
     return [
       "custom-words-revision": table(
         name: customWordsFile,
-        rows: normalized.customWords.map { ($0.value, $0.code) }
+        rows: normalized.customWords.map { ($0.value, $0.code) }, legacy: true
       ),
       "disabled-words-revision": disabledWords,
       "expansions-revision": table(
         name: expansionsFile,
-        rows: normalized.expansions.map { ($0.value, $0.trigger) }
+        rows: normalized.expansions.map { ($0.value, $0.trigger) }, legacy: true
       )
     ]
   }
@@ -332,11 +341,11 @@ extension LinnetPersonalDataStore {
     let files = [
       customWordsFile: table(
         name: customWordsFile,
-        rows: normalized.customWords.map { ($0.value, $0.code) }
+        rows: normalized.customWords.map { ($0.value, $0.code) }, legacy: true
       ),
       expansionsFile: table(
         name: expansionsFile,
-        rows: normalized.expansions.map { ($0.value, $0.trigger) }
+        rows: normalized.expansions.map { ($0.value, $0.trigger) }, legacy: true
       ),
       legacyUserSettingsFile: try legacyV2UserSettingsYAML(
         normalized.disabledWords.map(\.value),
@@ -351,8 +360,15 @@ extension LinnetPersonalDataStore {
   fileprivate static func readTable(_ file: URL) throws -> [TableRow] {
     guard FileManager.default.fileExists(atPath: file.path) else { return [] }
     var rows: [TableRow] = []
+    var commentsEnabled = true
     try forEachBoundedLine(in: file) { line in
-      if line.hasPrefix("#") || line.trimmingCharacters(in: .whitespaces).isEmpty { return }
+      if line.trimmingCharacters(in: .whitespaces).isEmpty { return }
+      if commentsEnabled && line.hasPrefix("#") {
+        if line.trimmingCharacters(in: .whitespaces) == "# no comment" {
+          commentsEnabled = false
+        }
+        return
+      }
       let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
       guard fields.count == 2 else { throw Failure.invalidFile(file.lastPathComponent) }
       let value = String(fields[0])
@@ -612,7 +628,7 @@ extension LinnetPersonalDataStore {
     guard lineBytes.count <= maximumLineBytes else {
       throw Failure.fileTooLarge(file.lastPathComponent)
     }
-    guard let line = String(data: Data(lineBytes), encoding: .utf8), !line.contains("\0") else {
+    guard !lineBytes.contains(0), let line = String(data: Data(lineBytes), encoding: .utf8) else {
       throw Failure.invalidFile(file.lastPathComponent)
     }
     try body(line)
@@ -631,14 +647,16 @@ extension LinnetPersonalDataStore {
     return lineBytes <= maximumLineBytes
   }
 
-  static func table(name: String, rows: [(String, String)]) -> String {
+  // Freeze the original header for v2/v3 backup hashes. Trade the first
+  // comment for Rime's literal-# directive without growing a full table.
+  static func table(name: String, rows: [(String, String)], legacy: Bool = false) -> String {
     let body = rows.map { "\($0.0)\t\($0.1)" }.joined(separator: "\n")
     return """
-      # Rime table
+      \(legacy ? "# Rime table" : "#")
       # coding: utf-8
       #@/db_name\t\(name)
       #@/db_type\ttabledb
-      #
+      \(legacy ? "#" : "# no comment")
       \(body)
       """ + "\n"
   }

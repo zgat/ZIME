@@ -126,9 +126,12 @@ deploy() {
 
 run_probe() {
   local label="$1"
-  linnet_test_run 600 "${probe}" "${shared}" "${user}" linnet_zh_pinyin \
+  linnet_test_run 600 "${probe}" "${shared}" "${user}" "${2:-linnet_zh_pinyin}" \
     >"${work_root}/${label}.out" \
-    2>"${work_root}/${label}.err"
+    2>"${work_root}/${label}.err" || {
+      tail -12 "${work_root}/${label}.err" >&2
+      return 1
+    }
 }
 
 project_learning_policy() {
@@ -143,7 +146,10 @@ contains_candidate() {
     inside && $1 == "END" { inside = 0; next }
     inside && $1 ~ /^[0-9]+$/ && $2 == word { found = 1 }
     END { exit(found ? 0 : 1) }
-  ' "${output}"
+  ' "${output}" || {
+    echo "verify_chinese_learning_policy: missing ${word} for ${code} in ${output##*/}" >&2
+    return 1
+  }
 }
 
 assert_setting() {
@@ -251,16 +257,37 @@ project_learning_policy enhanced
 deploy enhanced
 assert_setting true true
 assert_userdb_excludes \
-  enhanced-initial-userdb 云杉码 霜河栈 雪松栈 "${sentinel_word}"
+  enhanced-initial-userdb 云杉码 雲杉碼 𰻞码 霜河栈 雪松栈 "${sentinel_word}"
 run_probe enhanced-learn <<'EOF'
-learn 云杉码 yunshanma 云杉 码
+traditional learn 雲杉碼 yunshanma 雲杉 碼
 list yunshanma
+learn 𰻞码 biangma 𰻞 码
+list biangma
 EOF
-rg -Fq $'LEARN_COMMIT\t云杉码' "${work_root}/enhanced-learn.out"
+rg -Fq $'LEARN_COMMIT\t雲杉碼' "${work_root}/enhanced-learn.out"
 contains_candidate "${work_root}/enhanced-learn.out" yunshanma 云杉码
+# The product deploys full pinyin and English. Compile this compatibility
+# schema privately to test the same userdb with a different spelling algebra.
+RIME_LOG_DIR="${work_root}/logs-enhanced" \
+  linnet_test_run 600 bin/rime_deployer --compile "${shared}/linnet_zh_flypy.schema.yaml" \
+    "${user}" "${shared}" "${user}/build" >/dev/null
+run_probe enhanced-flypy linnet_zh_flypy <<'EOF'
+traditional list yyujma
+EOF
+contains_candidate "${work_root}/enhanced-flypy.out" yyujma 雲杉碼
+rg -Fq $'LEARN_COMMIT\t𰻞码' "${work_root}/enhanced-learn.out"
+contains_candidate "${work_root}/enhanced-learn.out" biangma 𰻞码
 export_userdb "${work_root}/enhanced-userdb.txt"
-userdb_contains_word "${work_root}/enhanced-userdb.txt" 云杉码 || {
-  echo "verify_chinese_learning_policy: enhanced policy did not write 云杉码" >&2
+# Native learning can produce the genuine word as well. Reject a second,
+# converted key even when the genuine one is present.
+ruby -e '
+  entries = File.readlines(ARGV.fetch(0)).map { |line| line.chomp.split("\t") }
+  abort "traditional display leaked into userdb" if entries.any? { |entry| entry[0] == "雲杉碼" }
+  codes = entries.select { |entry| entry[0] == "云杉码" }.map { |entry| entry[1].strip }
+  abort "unexpected 云杉码 codes: #{codes.inspect}" unless codes == ["yún shān mǎ"]
+' "${work_root}/enhanced-userdb.txt"
+userdb_contains_word "${work_root}/enhanced-userdb.txt" 𰻞码 || {
+  echo "verify_chinese_learning_policy: enhanced policy did not write 𰻞码" >&2
   exit 1
 }
 verify_selection_identity

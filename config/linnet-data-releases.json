@@ -1,13 +1,13 @@
 {
-  "catalog_sequence": 49,
+  "catalog_sequence": 50,
   "format": "io.github.ares-x.linnet.data-releases.v1",
   "packs": {
     "chinese": {
-      "version": "0.5.30",
-      "sequence": 38,
+      "version": "0.5.31",
+      "sequence": 39,
       "data_abi": 2,
       "min_core": "0.1.27",
-      "content_sha256": "de9418389075d62fed23c4b828765ba1f9d02f4b715df8e5aa743b86d064acd4"
+      "content_sha256": "ac3880538d5d1e38eabe6e4d3db3ad0a5480c3227a43662c33e1543f4e06ed90"
     },
     "english": {
       "version": "0.4.19",
@@ -17,18 +17,18 @@
       "content_sha256": "5ab01a718e36634ee2fcb80429ecb487bb2efc18ac40e3661a2dfe3c424a6cec"
     },
     "lts": {
-      "version": "e9ddd501b7d5",
-      "sequence": 6,
+      "version": "f524299e3427",
+      "sequence": 7,
       "data_abi": 2,
       "min_core": "0.1.0",
-      "content_sha256": "e9ddd501b7d536bc5ea1346f8f900ae49a719a05be349e0a17cb27e717143ca5"
+      "content_sha256": "f524299e34277883f36068ec2cd036bac91d16656c39f66279c91408aa0a742b"
     },
     "extended": {
-      "version": "0.2.6",
-      "sequence": 10,
+      "version": "0.2.7",
+      "sequence": 11,
       "data_abi": 2,
       "min_core": "0.1.27",
-      "content_sha256": "499db387d774db50552a1c2f929da851e92e1dd291b3d1e95123e4192329f6e0"
+      "content_sha256": "694392c846071e767a1beebfdbf23e5f5d73bfe3ca388630c95c2cb6f327c0b6"
     }
   }
 }

@@ -270,6 +270,18 @@ extension LinnetCandidatePresentation {
     let asciiMode: Bool
   }
 
+  struct InputModeUpdate {
+    let identity: InputModeIdentity
+    let reloadSchema: Bool
+    let notice: String?
+
+    init(previous: InputModeIdentity?, current: InputModeIdentity, restoring: Bool) {
+      identity = current
+      reloadSchema = restoring || previous?.schemaID != current.schemaID
+      notice = restoring ? nil : inputModeTransitionLabel(previous: previous, current: current)
+    }
+  }
+
   /// A transient notice is only a live input-mode transition projection.
   /// Initial sampling, Settings reloads, and switches between Chinese profiles
   /// stay quiet. Rime's schema and ascii_mode remain the state owners; this

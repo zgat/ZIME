@@ -116,12 +116,8 @@ struct SquirrelApp {
       guard delegate.setupRime() else {
         configurationFailure("The active language data is missing or invalid")
       }
-      guard delegate.startRime(fullCheck: false) else {
+      guard delegate.startReadyRuntime(fullCheck: false) else {
         configurationFailure("The Rime runtime could not start")
-      }
-      guard delegate.loadSettings() else {
-        delegate.shutdownRime()
-        configurationFailure("The Rime settings could not load")
       }
       print("\(productName) reporting!")
 

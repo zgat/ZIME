@@ -117,6 +117,10 @@ extension LinnetPersonalDataStore {
       throw Failure.invalidData(issue)
     }
   }
+
+  static func isValidExpansionTrigger(_ trigger: String) -> Bool {
+    trigger.range(of: #"^x;[-0-9A-Za-z_]+\z"#, options: .regularExpression) != nil
+  }
 }
 
 private extension LinnetPersonalDataStore {
@@ -199,7 +203,7 @@ private extension LinnetPersonalDataStore {
       return invalid(.customWord(row.id, .value), .invalid)
     }
     guard code.range(
-      of: #"^[a-z0-9;']+(?: [a-z0-9;']+)*$"#,
+      of: #"^[a-z0-9;']+(?: [a-z0-9;']+)*\z"#,
       options: .regularExpression
     ) != nil else {
       return invalid(.customWord(row.id, .code), .invalid)
@@ -255,10 +259,7 @@ private extension LinnetPersonalDataStore {
     guard validValue(value) else {
       return invalid(.expansion(row.id, .value), .invalid)
     }
-    guard trigger.range(
-      of: #"^x;[-0-9A-Za-z_]+$"#,
-      options: .regularExpression
-    ) != nil else {
+    guard isValidExpansionTrigger(trigger) else {
       return invalid(.expansion(row.id, .trigger), .invalid)
     }
     return .valid(.init(id: row.id, value: value, trigger: trigger))

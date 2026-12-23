@@ -197,16 +197,21 @@ final class SquirrelInputController: IMKInputController {
     }
     guard ensureReadySession(for: activatingClient) else { return }
     synchronizeSystemInputMode()
-    let configuredLayout = NSApp.squirrelAppDelegate.config?.getString("keyboard_layout")
-    nativeKeyboardLayoutName = LinnetInputActivationPolicy.keyboardLayoutName(configured: configuredLayout)
-    if let keyboardLayout = nativeKeyboardLayoutName {
-      activatingClient.overrideKeyboard(withKeyboardNamed: keyboardLayout)
-    }
+    applyKeyboardLayout()
     preedit = ""
     // Establish the silent activation baseline before any user gesture. The
     // next schema change is then real interaction feedback, not discovery.
     rimeUpdate()
     NSApp.squirrelAppDelegate.inputSourceDidActivate(session: session)
+  }
+
+  func applyKeyboardLayout() {
+    guard let activeClient else { return }
+    let configured = NSApp.squirrelAppDelegate.config?.getString("keyboard_layout")
+    nativeKeyboardLayoutName = LinnetInputActivationPolicy.keyboardLayoutName(configured: configured)
+    if let keyboardLayout = nativeKeyboardLayoutName {
+      activeClient.overrideKeyboard(withKeyboardNamed: keyboardLayout)
+    }
   }
 
   /// The two macOS input modes share one Rime profile and learning store. The
@@ -366,31 +371,20 @@ extension SquirrelInputController {
     let currentIdentity = LinnetCandidatePresentation.InputModeIdentity(
       schemaID: schemaID,
       asciiMode: status.is_ascii_mode)
-    return applyInputModeIdentity(
-      currentIdentity,
-      announcesTransition: false)
+    // A new lease has its own soft cursor and script options, even when the
+    // client and selected macOS input mode have not changed.
+    systemInputModeIdentifier = nil
+    applyInputMode(.init(previous: inputModeIdentity, current: currentIdentity, restoring: true))
+    return true
   }
 
-  /// Owns both the live mode identity and every schema-dependent presentation
-  /// projection. Callers choose only whether this real state transition should
-  /// be announced; they never reimplement schema setup.
-  func applyInputModeIdentity(
-    _ currentIdentity: LinnetCandidatePresentation.InputModeIdentity,
-    announcesTransition: Bool
-  ) -> Bool {
-    let previousIdentity = inputModeIdentity
-    if let previousIdentity, previousIdentity != currentIdentity {
+  private func applyInputMode(_ update: LinnetCandidatePresentation.InputModeUpdate) {
+    if let inputModeIdentity, inputModeIdentity != update.identity {
       finishNativeKeyboardComposition(to: activeClient)
     }
-    let modeLabel = announcesTransition
-      ? LinnetCandidatePresentation.inputModeTransitionLabel(
-        previous: previousIdentity,
-        current: currentIdentity)
-      : nil
-    let schemaChanged = previousIdentity?.schemaID != currentIdentity.schemaID
-    inputModeIdentity = currentIdentity
-    if schemaChanged {
-      NSApp.squirrelAppDelegate.loadSettings(for: currentIdentity.schemaID)
+    inputModeIdentity = update.identity
+    if update.reloadSchema {
+      NSApp.squirrelAppDelegate.loadSettings(for: update.identity.schemaID)
       if let panel = NSApp.squirrelAppDelegate.panel {
         inlinePreedit =
           (panel.inlinePreedit && !rimeAPI.get_option(session, "no_inline")) ||
@@ -400,13 +394,12 @@ extension SquirrelInputController {
         rimeAPI.set_option(session, "soft_cursor", !inlinePreedit)
       }
     }
-    if let modeLabel, let panel = NSApp.squirrelAppDelegate.panel {
+    if let modeLabel = update.notice, let panel = NSApp.squirrelAppDelegate.panel {
       panel.updateStatus(
         long: modeLabel,
         short: modeLabel,
         controller: self)
     }
-    return modeLabel != nil
   }
 
   var hasPendingRimeInput: Bool {
@@ -485,10 +478,10 @@ extension SquirrelInputController {
         let currentIdentity = LinnetCandidatePresentation.InputModeIdentity(
           schemaID: liveSchemaID,
           asciiMode: status.is_ascii_mode)
-        let transition = applyInputModeIdentity(
-          currentIdentity,
-          announcesTransition: true)
-        presentsModeTransition = transition
+        let update = LinnetCandidatePresentation.InputModeUpdate(
+          previous: inputModeIdentity, current: currentIdentity, restoring: false)
+        applyInputMode(update)
+        presentsModeTransition = update.notice != nil
       }
       _ = rimeAPI.free_status(&status)
     }

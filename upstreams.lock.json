@@ -36,7 +36,7 @@
     "librime_core_interactions": {
       "target": "sources.librime",
       "path": "patches/librime-linnet-core-interactions.patch",
-      "sha256": "e414219a7437634668a52d74441be6bd2d659cdd65555c671332159a9002f624"
+      "sha256": "70f4d772a175e69b2e1fe6abc45e2fe5235e93e4c6b6d5e89cb41c486f412cba"
     },
     "librime_lua_state_lifetime": {
       "target": "sources.librime.bundled_plugins.lua",
@@ -158,8 +158,8 @@
         "lua": {
           "repository": "https://github.com/hchunhui/librime-lua.git",
           "ref": "refs/heads/master",
-          "commit": "6da5d6cedb853380ed1b5b9b6979cb1a9c028353",
-          "tree": "c88bcb80fc977569fc04650f6a9d17c1dc764ec8",
+          "commit": "e4f42df4b6fe12c448926cf6d0a46fe594d92d9f",
+          "tree": "ba5f08ab2e210483917d9f0b233e7ef491e417b9",
           "source_dir": "lua",
           "declared_license": "BSD-3-Clause",
           "license_path": "LICENSE",
@@ -232,7 +232,7 @@
       "repository": "https://github.com/rime/plum.git",
       "submodule_path": "plum",
       "ref": "refs/heads/master",
-      "commit": "b1be1969f914cc005add4090631b855db00c2591"
+      "commit": "8ce787dd7655d31d625d89d62d99a59b94cc7a64"
     },
     "rime_octagram_data": {
       "repository": "https://github.com/lotem/rime-octagram-data.git",
@@ -268,10 +268,10 @@
       "repository": "https://github.com/amzxyz/rime-wanxiang.git",
       "submodule_path": "upstreams/rime-wanxiang",
       "submodule_name": "rime-wanxiang",
-      "tag": "v18.1.14",
-      "tag_ref": "refs/tags/v18.1.14",
-      "commit": "c23de93dd8ef866d9d6a781aac443f632c4cdd2f",
-      "tree": "0d8525e7a8cd551ff79143c3f9043dbe7bb7bf57",
+      "tag": "v18.4.1",
+      "tag_ref": "refs/tags/v18.4.1",
+      "commit": "7415c0dc523830bef3b919c1515bc2d9bffedda7",
+      "tree": "24fa8681bbf66f90cd8ba2229c42a95caf0d7747",
       "declared_license": "CC-BY-4.0",
       "license_path": "LICENSE",
       "license_sha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
@@ -319,20 +319,28 @@
       "repository": "https://github.com/amzxyz/rime-wanxiang-data.git",
       "release": "LTS",
       "asset": "wanxiang-lts-zh-hans.gram",
-      "asset_id": 763629573,
-      "asset_api_url": "https://api.github.com/repos/amzxyz/rime-wanxiang-data/releases/assets/763629573",
+      "asset_id": 920606382,
+      "asset_api_url": "https://api.github.com/repos/amzxyz/rime-wanxiang-data/releases/assets/920606382",
       "asset_download_url": "https://github.com/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram",
       "declared_license": "CC-BY-4.0",
       "license_path": "LICENSES/RIME-LMDG-CC-BY-4.0.txt",
       "license_sha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
-      "bytes": 390786092,
-      "sha256": "e9ddd501b7d536bc5ea1346f8f900ae49a719a05be349e0a17cb27e717143ca5"
+      "bytes": 383997996,
+      "sha256": "f524299e34277883f36068ec2cd036bac91d16656c39f66279c91408aa0a742b",
+      "mirror": {
+        "asset": "wanxiang-lts-zh-hans.gram",
+        "bytes": 383997996,
+        "sha256": "f524299e34277883f36068ec2cd036bac91d16656c39f66279c91408aa0a742b",
+        "repository": "https://github.com/zgat/ZIME.git",
+        "release": "v0.1.29",
+        "asset_download_url": "https://github.com/zgat/ZIME/releases/download/v0.1.29/wanxiang-lts-zh-hans.gram"
+      }
     },
     "rime_wanxiang_data": {
       "repository": "https://github.com/amzxyz/rime-wanxiang-data.git",
       "review_ref": "refs/heads/wanxiang",
-      "commit": "d0978516c87c3daf56cbaeadc49d79a1476efd7b",
-      "tree": "1f4be42e008483273c16de7ec2f98182d75fa3fd",
+      "commit": "eeff2a4d101981c99def6cb5a569e89f020120b7",
+      "tree": "64f4c1d59a47a4de54f80432d86082f0d3bb9283",
       "declared_license": "CC-BY-4.0",
       "license_path": "LICENSES/Rime-Wanxiang-Data-CC-BY-4.0.txt",
       "license_sha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
@@ -342,28 +350,28 @@
       "dictionaries": [
         {
           "path": "dicts/shici.dict.yaml",
-          "bytes": 16425028,
-          "sha256": "bb7bdbf07cb9b2b63ce588a2e71a46f9ee39f234337e2f809e21cc2e65fce90d"
+          "bytes": 16425179,
+          "sha256": "30c8491f551484dc17561760b682630c2388c2dffbd49a135fc95efb2aed7b03"
         },
         {
           "path": "dicts/yixue.dict.yaml",
-          "bytes": 1108587,
-          "sha256": "d722054f025f4fb97f5a7f02b8d0f416db85097f765afdbadd5a8c94dffcfaf7"
+          "bytes": 1108664,
+          "sha256": "beb4ecf14eee281594b989221e4c3b166a7f39fa3df8436283393cc692b4d037"
         },
         {
           "path": "dicts/huaxue.dict.yaml",
-          "bytes": 1452905,
-          "sha256": "31ad7863e2b5e9a2ad862cf6ac9c1ca8fcd0965191437a5dabbf71e03b7d415e"
+          "bytes": 1452906,
+          "sha256": "b52d7872b5a56af3518a88151facc71f9ebadf591bf2cd77262dd31829235675"
         },
         {
           "path": "dicts/yaopin.dict.yaml",
-          "bytes": 898926,
-          "sha256": "1bdd4ff3528dc9dc79f1b0d024d1202f6f3ef36e6d2af94e428c79619bea9663"
+          "bytes": 898631,
+          "sha256": "0eeb3636b3fa59fc274d4a9713ce588511baabf215bff71c5fb096e90f9c59aa"
         },
         {
           "path": "dicts/wuzhong.dict.yaml",
-          "bytes": 2424663,
-          "sha256": "5deb97fb2fcc0cb56bd67bfc41f8a455c3b2ade6b42f41b796f96aa8e1a5c4ca"
+          "bytes": 2422502,
+          "sha256": "95bbc33d25352552c2d7eb71d5ea77ca0b81cae473e55517969bfeeb2e36861d"
         },
         {
           "path": "dicts/taifeng.dict.yaml",

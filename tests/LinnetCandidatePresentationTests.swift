@@ -237,6 +237,17 @@ struct LinnetCandidatePresentationTests {
     let flypyASCII = Identity(schemaID: "linnet_zh_flypy", asciiMode: true)
     let englishASCII = Identity(schemaID: "linnet_en", asciiMode: true)
 
+    typealias Update = LinnetCandidatePresentation.InputModeUpdate
+    for previous in [nil, pinyin, english, pinyinASCII] {
+      let recovery = Update(previous: previous, current: pinyin, restoring: true)
+      require(recovery.reloadSchema && recovery.notice == nil && recovery.identity == pinyin,
+              "a restored session must reapply options silently, even on the same schema")
+    }
+    let same = Update(previous: pinyin, current: pinyin, restoring: false)
+    require(!same.reloadSchema && same.notice == nil, "live typing reloaded the same schema")
+    let change = Update(previous: pinyin, current: english, restoring: false)
+    require(change.reloadSchema && change.notice == "En", "live mode switch was suppressed")
+
     require(
       LinnetCandidatePresentation.inputModeTransitionLabel(
         previous: nil, current: pinyin) == nil,

@@ -1,3 +1,19 @@
+diff --git a/src/rime/candidate.cc b/src/rime/candidate.cc
+--- a/src/rime/candidate.cc
++++ b/src/rime/candidate.cc
+@@ -10,7 +10,10 @@
+ 
+ static an<Candidate> UnpackShadowCandidate(const an<Candidate>& cand) {
+-  auto shadow = As<ShadowCandidate>(cand);
+-  return shadow ? shadow->item() : cand;
++  // Backport librime #1276. Translation and script conversion can each
++  // wrap the original phrase. Both learning paths need its text and code.
++  auto current = cand;
++  while (auto shadow = As<ShadowCandidate>(current)) current = shadow->item();
++  return current;
+ }
+ 
+ an<Candidate> Candidate::GetGenuineCandidate(const an<Candidate>& cand) {
 diff --git a/src/rime/composition.cc b/src/rime/composition.cc
 --- a/src/rime/composition.cc
 +++ b/src/rime/composition.cc

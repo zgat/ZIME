@@ -276,10 +276,49 @@ struct PersonalDataStoreTests {
       try testBoundedStreamingLoad(
         in: directory.appending(path: "bounded-stream", directoryHint: .isDirectory)
       )
+      try testTableIdentity(in: directory.appending(path: "table-identity", directoryHint: .isDirectory))
       print("PersonalDataStoreTests: PASS")
     } catch {
       fail("unexpected error: \(error)")
     }
+  }
+
+  private static func testTableIdentity(in directory: URL) throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let name = LinnetPersonalDataStore.customWordsFile
+    let legacy = LinnetPersonalDataStore.table(name: name, rows: [], legacy: true)
+    guard LinnetPersonalDataStore.table(name: name, rows: []).utf8.count == legacy.utf8.count
+    else { fail("the literal-# directive reduced the maximum size of a legacy table") }
+    let word = LinnetPersonalData.CustomWord(value: "#café", code: "cafe")
+    let phrase = LinnetPersonalData.Expansion(value: "#café", trigger: "x;Tag")
+    let data = LinnetPersonalData(customWords: [word], disabledWords: [], expansions: [phrase])
+    try LinnetPersonalDataStore.writePersonalFiles(data, to: directory)
+    let loaded = try LinnetPersonalDataStore.load(from: directory)
+    guard loaded.customWords.map(\.value) == [word.value],
+      loaded.expansions.map(\.value) == [phrase.value],
+      loaded.expansions.first?.trigger == phrase.trigger
+    else { fail("hash-leading table rows did not round-trip") }
+    var edited = data
+    edited.customWords[0].value = "#cafe\u{301}"
+    edited.expansions[0].value = "#cafe\u{301}"
+    guard edited.customWords != data.customWords, edited.expansions != data.expansions,
+      try LinnetPersonalDataStore.revision(for: edited) != LinnetPersonalDataStore.revision(for: data)
+    else { fail("byte-level edit was lost to canonical string equality") }
+    for suffix in ["\n", "\r", "\r\n", "\u{2028}"] {
+      var badWord = word
+      badWord.code += suffix
+      expectIssue(
+        .init(location: .customWord(word.id, .code), reason: .invalid),
+        in: .init(customWords: [badWord], disabledWords: [], expansions: []))
+      var badPhrase = phrase
+      badPhrase.trigger += suffix
+      expectIssue(
+        .init(location: .expansion(phrase.id, .trigger), reason: .invalid),
+        in: .init(customWords: [], disabledWords: [], expansions: [badPhrase]))
+    }
+    var invalid = data
+    invalid.expansions[0].value = "part\r\nnext"
+    expectIssue(.init(location: .expansion(phrase.id, .value), reason: .invalid), in: invalid)
   }
 
   private static func testBoundedStreamingLoad(in directory: URL) throws {

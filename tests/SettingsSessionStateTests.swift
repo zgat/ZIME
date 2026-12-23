@@ -261,6 +261,15 @@ struct SettingsSessionStateTests {
       session.externalPersonalConflict?.revision == "r2"
     else { fail("an external observation did not preserve a dirty draft") }
 
+    var reverted = session
+    reverted.documentDraft.input.traditionalChinese.toggle()
+    let draft = reverted.documentDraft
+    guard reverted.observeDocument(documentSnapshot(.default, revision: "d1")) == .conflict,
+      reverted.observePersonal(baseline) == .unchanged, !reverted.canPersist,
+      reverted.observeDocument(documentSnapshot(.default)) == .unchanged,
+      reverted.canPersist, reverted.personalDraft == local, reverted.documentDraft == draft
+    else { fail("reverted sources left a stale conflict or discarded pending edits") }
+
     var reloaded = session
     guard reloaded.resolveExternalConflictByReloading(),
       reloaded.personalDraft == remote.data,

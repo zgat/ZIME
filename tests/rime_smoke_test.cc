@@ -9025,6 +9025,33 @@ int main(int argc, char** argv) {
   SetSchemaBool(api, "linnet_en",
                 "linnet_english_interaction/learning_enabled", true);
 
+  // Test context in both directions before the first explicit choice for
+  // this prefix. ZIME's per-input learner has priority over session hints.
+  for (const bool prefer_if : {false, true}) {
+    const auto ranking = CreateSchemaSession(api, "linnet_en");
+    SelectNormalizedCandidate(api, ranking, "hello", "hello");
+    api->set_property(ranking, kBigramProperty,
+                      prefer_if ? "v1 7 hello if 7 7" : "v1 7 hello in 7 7");
+    ExpectNormalizedBefore(api, ranking, "i", prefer_if ? "if" : "in",
+                           prefer_if ? "in" : "if");
+    api->destroy_session(ranking);
+  }
+
+  const auto lowercase_i = CreateSchemaSession(api, "linnet_en");
+  Enter(api, lowercase_i, "i");
+  CandidateIndex(api, lowercase_i, "I");
+  const auto completion = CandidateIndex(api, lowercase_i, "if");
+  if (!api->select_candidate(lowercase_i, completion) ||
+      TakeCommit(api, lowercase_i) != "if") {
+    Fail("lowercase i capitalized an ordinary completion");
+  }
+  api->destroy_session(lowercase_i);
+  const auto trained = CreateSchemaSession(api, "linnet_en");
+  SelectNormalizedCandidate(api, trained, "hello", "hello");
+  api->set_property(trained, kBigramProperty, "v1 7 hello in 7 7");
+  ExpectNormalizedBefore(api, trained, "i", "if", "in");
+  api->destroy_session(trained);
+
   // Sentence capitalization is disabled by default and only follows a
   // sentence terminator observed by this Rime session when explicitly on.
   const RimeSessionId capitalization_disabled =
@@ -9045,7 +9072,7 @@ int main(int argc, char** argv) {
                 "linnet_english_interaction/sentence_capitalization", true);
   for (const auto& test_case :
        std::vector<std::pair<std::string, std::string>>{
-           {"cloud", "Cloud"}, {"Cloud", "Cloud"}, {"CLOUD", "CLOUD"}}) {
+           {"cloud", "Cloud"}, {"Cloud", "Cloud"}, {"CLOUD", "CLOUD"}, {"i", "If"}}) {
     const RimeSessionId sentence_case =
         CreateSchemaSession(api, "linnet_en");
     if (api->process_key(sentence_case, '.', 0)) {
@@ -9667,6 +9694,22 @@ int main(int argc, char** argv) {
         CreateSchemaSession(api, schema_id);
     ExpectCandidateAbsent(api, static_disabled, "hell", "hello");
     api->destroy_session(static_disabled);
+    SetSchemaString(api, schema_id,
+                    "linnet_disabled_filter/words/@0", "forbiddenword");
+  }
+
+  for (const char* schema_id : {"linnet_en", "linnet_zh"}) {
+    const auto enabled = CreateSchemaSession(api, schema_id);
+    ExpectCandidate(api, enabled, "cafetest", "CAFÉ");
+    api->destroy_session(enabled);
+    for (const char* spelling : {"café", "cafe\u0301"}) {
+      SetSchemaString(api, schema_id, "linnet_disabled_filter/words/@0", spelling);
+      const auto disabled = CreateSchemaSession(api, schema_id);
+      ExpectCandidateAbsent(api, disabled, "cafetest", "CAFÉ");
+      CandidateIndex(api, disabled, "cafe");
+      CandidateIndex(api, disabled, "Caféine");
+      api->destroy_session(disabled);
+    }
     SetSchemaString(api, schema_id,
                     "linnet_disabled_filter/words/@0", "forbiddenword");
   }

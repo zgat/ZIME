@@ -75,6 +75,8 @@ if [[ "${1:-}" == --appearance-preview ]]; then
 fi
 
 compile_run hallelujah-importer \
+  sources/LinnetSettings/PersonalDataStore.swift \
+  sources/LinnetSettings/PersonalDataValidation.swift \
   sources/LinnetSettings/HallelujahSubstitutionImporter.swift \
   tests/HallelujahSubstitutionImporterTests.swift
 compile_run personal-data \

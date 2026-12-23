@@ -3,7 +3,7 @@
 面向 Apple Silicon、macOS 13 及以上版本的本地优先双语输入法。
 输入中文看英文释义，输入英文看中文释义；译文默认只在候选框展示，主动切换并选中后才会上屏。
 
-[下载 0.1.26 开发预览](https://github.com/zgat/ZIME/releases/tag/v0.1.26) ·
+[下载 0.1.29 开发预览](https://github.com/zgat/ZIME/releases/tag/v0.1.29) ·
 [安装说明](docs/ZIME-INSTALL.md) · [更新日志](CHANGELOG.md)
 
 ![中英文候选与逐行释义](resources/readme/bilingual-features.png)
@@ -78,14 +78,9 @@ GitHub 自动生成的 Source code ZIP/TAR 是源码，不是安装包。
 
 ## 更新公告
 
-- **0.1.26**：更新万象 LTS 模型至 2026-10-19 快照；使用完整包获取新模型，个人设置与学习记录保留。[详情](docs/releases/ZIME-0.1.26.md)
-- **0.1.25**：修复完整拼音被英文缩写拆开的问题，例如 `liang` 不再出现“俩NG”；保留明确的中英混输，无需清空学习记录。[详情](docs/releases/ZIME-0.1.25.md)
-- **0.1.24**：输入途中轻按 Shift 切换中英文，不再直接上屏；更新万象 Base、LTS 模型和本地释义。[详情](docs/releases/ZIME-0.1.24.md)
-- **0.1.23**：更新万象 Base 词库、LTS 模型和 CC-CEDICT 本地释义；获取全部新数据请使用完整包，个人学习记录保留。[详情](docs/releases/ZIME-0.1.23.md)
-- **0.1.22**：精简设置与退役功能，加固翻译设置失败恢复，完善测试、缓存和发布校验；词库与输入规则不变。[详情](docs/releases/ZIME-0.1.22.md)
-- **0.1.21**：空格上屏高亮候选，支持原文与译文；Enter 仍提交原始输入。[详情](docs/releases/ZIME-0.1.21.md)
-- **0.1.20**：修复拼音纠错与候选学习，支持 `wov → 我v` 等完整混输候选。[详情](docs/releases/ZIME-0.1.20.md)
-- **0.1.17**：更新万象词库和 LTS 模型，提供完整 ZIP、PKG 与 Core 更新包。[详情](docs/releases/ZIME-0.1.17.md)
+- **0.1.29** 更新万象 Base、LTS 模型和本地释义，修复繁体分段选词学习、英文补全与会话恢复。请用完整包更新全部数据。[详情](docs/releases/ZIME-0.1.29.md)
+- **0.1.26** 更新用于离线组句的万象简体 LTS 模型。[详情](docs/releases/ZIME-0.1.26.md)
+- **0.1.25** 修复完整拼音被英文缩写抢占的问题。[详情](docs/releases/ZIME-0.1.25.md)
 
 更早的变更与验证范围见 [验证记录索引](docs/VALIDATION.md)，完整更新说明见 [更新日志](CHANGELOG.md)。
 
