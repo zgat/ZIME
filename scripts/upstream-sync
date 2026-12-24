@@ -745,7 +745,7 @@ def report(lock)
     rows << [name, "preview branch", source.fetch("commit")[0, 12], preview_commit[0, 12], preview_status]
   end
 
-  puts "# Linnet upstream report"
+  puts "# ZIME upstream report"
   puts
   puts "Stable updates are candidates only; this command never fetches submodules, edits the lock, or merges code."
   puts "Direct product upstreams: Squirrel/Rime, rime-ice, Hallelujah, " \
@@ -754,18 +754,21 @@ def report(lock)
   puts "| Source | Track | Locked | Remote candidate | Status |"
   puts "| --- | --- | --- | --- | --- |"
   rows.each { |row| puts "| #{row.join(' | ')} |" }
+  rows
 end
 
 if $PROGRAM_NAME == __FILE__
   lock = load_lock
-  case ARGV.fetch(0, "verify")
-  when "verify"
-    verify_local(lock)
-  when "report"
-    verify_local(lock)
+  command = ARGV.shift || "verify"
+  issue_file = ARGV.last if command == "report" && ARGV.size == 2 && ARGV.first == "--issue-file"
+  unless %w[verify report].include?(command) && (ARGV.empty? || issue_file)
+    fail_lock("usage: scripts/upstream-sync [verify|report [--issue-file PATH]]")
+  end
+  verify_local(lock)
+  if command == "report"
     puts
-    report(lock)
-  else
-    fail_lock("usage: scripts/upstream-sync [verify|report]")
+    rows = report(lock)
+    # Only a complete, successful report can authorize an issue transition.
+    File.open(issue_file, "wx") { |file| file.write(JSON.generate(rows)) } if issue_file
   end
 end

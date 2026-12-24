@@ -8,9 +8,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: chinese-upstream-sync
+  cancel-in-progress: false
+
 jobs:
   check:
     name: Check stable upstreams
+    if: github.repository == 'zgat/ZIME' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       issues: write
@@ -23,22 +28,11 @@ jobs:
           persist-credentials: false
           submodules: false
 
-      - name: Inspect public stable tags
+      - name: Check upstreams and reconcile the tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          report="${RUNNER_TEMP}/linnet-chinese-upstream-drift.txt"
-          ruby scripts/upstream-sync report | tee "${report}"
-          if ! grep -Eq '\| review( |\|)' "${report}"; then
-            exit 0
-          fi
-          title='Chinese upstream update available'
-          existing="$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
-            --search "${title} in:title" --json number --jq '.[0].number // empty')"
-          if [[ -n "${existing}" ]]; then
-            echo "Open review issue already exists: #${existing}"
-          else
-            gh issue create --repo "${GITHUB_REPOSITORY}" \
-              --title "${title}" --body-file "${report}"
-          fi
+          report="${RUNNER_TEMP}/zime-upstreams-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
+          ruby scripts/upstream-sync report --issue-file "${report}"
+          ruby scripts/sync-chinese-upstream-issue "${report}"

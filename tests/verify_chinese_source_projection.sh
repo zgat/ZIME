@@ -394,8 +394,10 @@ known = Set.new
 end
 expected = original.reject { |text, _, _| known.include?(text) }
   .map { |text, code, weight| [text, code, [weight, 1].min] }
-# Current headwords and their frequencies must win over historical names.
-abort "missing-name acceptance count changed" unless expected.length == 18_100
+# Base 18.4.2 now supplies these former fallback entries at normal weights.
+promoted = %w[华光 吴裕泰 川久保玲 张一元 施可丰 李渡酒 柳宗理 武田制药 苏美达 许留山 赛诺菲 金万年 金凯德 金正大 金泰克 陈升号 马尔]
+abort "missing-name acceptance count changed" unless expected.length == 18_083
+abort "promoted names must come from current dictionaries" unless promoted.all? { |word| known.include?(word) }
 projected_path = "data/plum/dicts/legacy_names.dict.yaml"
 abort "name fallback is missing, linked or nonregular" unless
   File.file?(projected_path) && !File.symlink?(projected_path) && File.stat(projected_path).nlink == 1
@@ -553,12 +555,11 @@ if admitted_statuses != Counter({"verified": sum(lengths.values())}):
 # This is a reviewed value sample, not an inferred quality score. It keeps one
 # real product row in every accepted length/rank stratum and across distinct
 # domains so a large but low-value projection cannot satisfy the gate by count.
-# The pinned Base's three-character median moved from 387 to 369. With the
-# unchanged calibration formula and raw ext weight 100, its cap moves 40 -> 38
-# and the person sample moves 13 -> 12; its reviewed reading is unchanged.
+# Base 18.4.2 has a four-character median of 171. The cap is 17, so the
+# science sample's raw weight of 100 projects to 5 with the same formula.
 reviewed_samples = {
     "person": ("阿黛尔", "ā dài ěr", 12, 3),
-    "science": ("飞行原理", "fēi xíng yuán lǐ", 6, 4),
+    "science": ("飞行原理", "fēi xíng yuán lǐ", 5, 4),
     "medicine": ("阿尔茨海默", "ā ěr cí hǎi mò", 151, 5),
     "education": ("阿亨科技大学", "ā hēng kē jì dà xué", 163, 6),
     "technology": ("生成式人工智能", "shēng chéng shì rén gōng zhì néng", 163, 7),
@@ -573,7 +574,7 @@ for domain, (text, expected_code, expected_weight, expected_length) in reviewed_
 assert "阿贝尔奖" in owned_texts and "阿贝尔奖" not in projected_rows
 assert any(text == "阿贝尔奖" and code == "ā bèi ěr jiǎng" and weight == 52
            for _, text, code, weight in projector.dictionary_rows(wanxiang_root / "jichu.dict.yaml"))
-if {sample[2] for sample in reviewed_samples.values()} != {6, 12, 151, 163}:
+if {sample[2] for sample in reviewed_samples.values()} != {5, 12, 151, 163}:
     raise SystemExit("reviewed supplement samples lost a projected rank stratum")
 if same_code_collisions < 4000:
     raise SystemExit(

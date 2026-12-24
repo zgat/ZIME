@@ -1,0 +1,75 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: GPL-3.0-or-later
+require "json"
+require "open3"
+
+module UpstreamIssue
+  TITLE = "Chinese upstream update available".freeze
+  MARKER = "<!-- zime:chinese-upstream-sync -->".freeze
+  LEGACY = "upstream-sync: local lock and projections are valid\n\n# Linnet upstream report\n".freeze
+
+  def self.api(route, method: nil, payload: nil, paginate: false)
+    args = ["gh", "api", route]
+    args.concat(%w[--paginate --slurp]) if paginate
+    args.concat(["--method", method, "--input", "-"]) if method
+    output, status = Open3.capture2(*args, stdin_data: payload ? JSON.generate(payload) : "")
+    abort "GitHub request failed for #{route}" unless status.success?
+    JSON.parse(output)
+  end
+
+  def self.tracked?(item)
+    return false if item.key?("pull_request") || item["title"] != TITLE
+    return false unless item.dig("user", "login") == "github-actions[bot]"
+    item["body"].to_s.gsub("\r\n", "\n").start_with?(MARKER, LEGACY)
+  end
+
+  def self.reconcile(rows, repo, revision)
+    raise "Missing upstream report" unless rows.is_a?(Array) && !rows.empty?
+    changes = rows.select do |row|
+      raise "Malformed upstream row" unless row.is_a?(Array) && row.size == 5 &&
+        row.all? { |field| field.is_a?(String) && !field.empty? }
+      next false if row[1] == "preview branch" || row.last == "current"
+      raise "Unknown upstream status" unless row.last.start_with?("review ")
+      true
+    end
+
+    route = "repos/#{repo}/issues"
+    issues = api("#{route}?state=all&per_page=100", paginate: true).flatten(1).select { |i| tracked?(i) }
+    open_issues = issues.select { |i| i.fetch("state") == "open" }
+    raise "Multiple open upstream issues" if open_issues.size > 1
+    issue = open_issues.first || issues.max_by { |i| i.fetch("number") }
+    if changes.empty?
+      return "Upstreams current" if open_issues.empty?
+      body = "#{MARKER}\nAll tracked releases, branches and assets match the " \
+             "[ZIME lock](https://github.com/#{repo}/blob/#{revision}/upstreams.lock.json). " \
+             "Preview branches are informational only."
+      fields = {body: body, state: "closed", state_reason: "completed"}
+    else
+      body = [MARKER, "The following upstream changes need review.", "",
+              "| Source | Track | Locked | Candidate | Status |", "| --- | --- | --- | --- | --- |",
+              *changes.map { |row| "| #{row.join(' | ')} |" }].join("\n")
+      return "Upstream issue unchanged" if issue && issue["state"] == "open" &&
+        issue["body"].to_s.gsub("\r\n", "\n") == body
+      fields = {body: body}
+      fields[:state] = "open" if issue && issue["state"] == "closed"
+      fields[:title] = TITLE unless issue
+    end
+
+    # A slow check of a superseded lock must not close or reopen an issue.
+    head = api("repos/#{repo}/git/ref/heads/main").fetch("object").fetch("sha")
+    raise "main changed during upstream check" unless head == revision
+    result = if issue
+      api("#{route}/#{Integer(issue.fetch('number'))}", method: "PATCH", payload: fields)
+    else
+      api(route, method: "POST", payload: fields)
+    end
+    "Upstream issue ##{result.fetch('number')} is #{result.fetch('state')}"
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  abort "Expected a report on zgat/ZIME main" unless ARGV.length == 1 &&
+    ENV["GITHUB_REPOSITORY"] == "zgat/ZIME" && ENV["GITHUB_REF"] == "refs/heads/main"
+  puts UpstreamIssue.reconcile(JSON.parse(File.read(ARGV.first)),
+                               ENV.fetch("GITHUB_REPOSITORY"), ENV.fetch("GITHUB_SHA"))
+end

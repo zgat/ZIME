@@ -28,7 +28,7 @@ ruby -e '
     end
   abort "scheduled upstream report owners: #{owners}" unless owners == {canonical => 1}
 ' "${workflow}"
-ruby -e '
+ruby -ryaml -e '
   workflow = File.read(ARGV.fetch(0))
   abort "a persistent repository update cache returned" if
     workflow.include?("data/chinese/cache")
@@ -42,8 +42,15 @@ ruby -e '
     workflow.include?("fetch-depth: 0") && workflow.include?("submodules: false")
   abort "upstream monitoring regained repository mutation authority" if
     workflow.match?(/contents:\s*write|pull-requests:\s*write|git push|gh pr create/)
-  abort "review drift is not surfaced through one issue boundary" unless
-    workflow.match?(/issues:\s*write/) && workflow.include?("gh issue create")
+  abort "upstream issue synchronization must be restricted to main" unless
+    workflow.match?(/issues:\s*write/) && workflow.include?("refs/heads/main") &&
+    workflow.include?("zgat/ZIME") && workflow.include?("concurrency:")
+  check = YAML.load_file(ARGV.fetch(0)).fetch("jobs").fetch("check").fetch("steps").last.fetch("run")
+  abort "a failed report could change the upstream issue" unless
+    check.lines.map(&:strip).last(2) == [
+      %q{ruby scripts/upstream-sync report --issue-file "${report}"},
+      %q{ruby scripts/sync-chinese-upstream-issue "${report}"}
+    ] && check.start_with?("set -euo pipefail")
 ' "${workflow}"
 ruby -e '
   reporter = File.read(ARGV.fetch(0))
@@ -60,5 +67,6 @@ ruby -e '
 ' "${reporter}"
 
 ruby "${repo_root}/tests/verify_github_release_redirects.rb"
+ruby "${repo_root}/tests/verify_chinese_upstream_issue.rb"
 
-echo "Chinese upstream workflow: PASS (read-only standard upstream report; no Python composer)"
+echo "Chinese upstream workflow: PASS (read-only source checks and managed issue lifecycle)"

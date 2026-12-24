@@ -82,3 +82,7 @@ GitHub 推送、Release 与安装不是同一操作；未经明确要求不自�
 上游版本只由 `upstreams.lock.json` 与锁定 gitlink 决定。
 维护时先检查 `scripts/upstream-sync report`，更新后执行
 `scripts/upstream-sync verify`、数据投影及原生回归；不从运行时跟随上游更新。
+
+每周自动检查和在 `main` 手动运行的 Chinese Upstream Sync 共用一个机器人 Issue。
+稳定版本、跟踪分支或发布文件变化时更新正文，全部跟进后关闭，再有更新时重新打开。
+预览分支差异只写入运行日志。检查失败、主分支已变化或有多条同名机器人跟踪单时，保留原状态。
