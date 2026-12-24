@@ -31,7 +31,6 @@ SMART_ENGLISH_HEADERS = plugins/smart_english/smart_english_domain.h \
 	plugins/smart_english/smart_english_index.h
 SMART_ENGLISH_SDK_HEADERS = librime/dist/include/rime/predict/predict_engine.h \
 	librime/dist/include/rime/gear/selector.h \
-	librime/dist/include/glog/logging.h \
 	librime/dist/include/marisa.h \
 	librime/dist/include/marisa/stdio.h
 ENGLISH_DATA_GENERATOR = build/linnet-english-data-generator
@@ -213,7 +212,6 @@ $(SMART_ENGLISH_PLUGIN): $(SMART_ENGLISH_SOURCES) $(SMART_ENGLISH_HEADERS) $(SMA
 	@set -o pipefail; $(CXX) -std=c++17 -arch arm64 -mmacosx-version-min=13.0 \
 		-isysroot "$(MACOS_SDK)" -Wall -Wextra -Werror \
 		-Wno-missing-field-initializers \
-		-DGLOG_USE_GLOG_EXPORT \
 		$(PRIVATE_CXX_FLAGS) \
 		-dynamiclib -Wl,-install_name,@rpath/$(notdir $(SMART_ENGLISH_PLUGIN)) \
 		-isystem "$(BOOST_INCLUDE_DIR)" \

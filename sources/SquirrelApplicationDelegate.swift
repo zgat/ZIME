@@ -76,16 +76,6 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate {
   // setupRime ran at most once per process; an explicit runtime retry needs to
   // know whether the traits/notification handler are already in place.
   var runtimeDataSnapshot: LinnetDataRegistry.RuntimeSnapshot?
-  lazy var rimeSyncController = LinnetRimeSyncController(
-    loadConfiguration: {
-      return .init(
-        syncDirectory: nil,
-        lastAttempt: LinnetSettingsContract.cloudSyncLastAttempt())
-    },
-    recordAttempt: { LinnetSettingsContract.setCloudSyncLastAttempt($0) },
-    operation: { [weak self] directory in self?.performRimeUserDataSync(directory: directory) ?? .failed },
-    cancelOperation: { [weak self] in _ = self?.rimeAPI.sync_user_data_step(nil) }
-  )
   func applicationWillFinishLaunching(_ notification: Notification) {
     panel = SquirrelPanel(position: .zero)
     addObservers()

@@ -221,6 +221,7 @@ cleanup_runtime_transients || fail "unsafe native runtime residue"
 runtime_transient_roots=()
 trap cleanup_runtime_transients EXIT
 
+runtime_license_count=13
 runtime_outputs_complete() {
   local runtime_output
   [[ -d "${dist_target}" && ! -L "${dist_target}" &&
@@ -234,7 +235,7 @@ runtime_outputs_complete() {
   done
   compgen -G "${dist_target}/lib/librime.*.dylib" >/dev/null || return 1
   [[ "$(find "${dist_target}/share/linnet-licenses" \
-      -mindepth 1 -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')" == 12 ]]
+      -mindepth 1 -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')" == "${runtime_license_count}" ]]
 }
 
 # The cache inventory is a deterministic contract over every directory, file,
@@ -728,7 +729,7 @@ archive_checkout "${librime_checkout}" "${librime_commit}" "${source_root}"
 apply_downstream_patch \
   "${source_root}" "${core_patch_path}" "${core_patch_sha}"
 
-deps=(glog leveldb marisa-trie opencc yaml-cpp)
+deps=(leveldb marisa-trie opencc yaml-cpp)
 for dependency in "${deps[@]}"; do
   dependency_url="$(capture git -C "${librime_checkout}" config -f .gitmodules --get "submodule.${dependency}.url")"
   dependency_commit="$(capture git -C "${librime_checkout}" ls-tree "${librime_commit}" -- "deps/${dependency}" | awk '{print $3}')"
@@ -823,10 +824,6 @@ project_runtime_license \
   "${runtime_license_stage}/librime-lua-embedded-MIT.txt" \
   "librime-lua embedded MIT notice"
 project_runtime_license \
-  "${source_root}/deps/glog/$(lock_value sources.librime.static_dependencies.glog.license_path)" \
-  "$(lock_value sources.librime.static_dependencies.glog.license_sha256)" \
-  "${runtime_license_stage}/glog-BSD-3-Clause.txt" "glog license"
-project_runtime_license \
   "${source_root}/deps/leveldb/$(lock_value sources.librime.static_dependencies.leveldb.license_path)" \
   "$(lock_value sources.librime.static_dependencies.leveldb.license_sha256)" \
   "${runtime_license_stage}/LevelDB-BSD-3-Clause.txt" "LevelDB license"
@@ -852,6 +849,14 @@ project_runtime_license \
   "$(lock_value sources.librime.embedded_components.darts_clone.license_sha256)" \
   "${runtime_license_stage}/Darts-clone-BSD-3-Clause.txt" "Darts-clone license"
 verify_locked_file \
+  "${source_root}/deps/opencc/$(lock_value sources.librime.static_dependencies.opencc.embedded_components.darts_clone.source_path)" \
+  "$(lock_value sources.librime.static_dependencies.opencc.embedded_components.darts_clone.source_sha256)" \
+  "OpenCC vendored Darts-clone source"
+project_runtime_license \
+  "${source_root}/deps/opencc/$(lock_value sources.librime.static_dependencies.opencc.embedded_components.darts_clone.license_path)" \
+  "$(lock_value sources.librime.static_dependencies.opencc.embedded_components.darts_clone.license_sha256)" \
+  "${runtime_license_stage}/OpenCC-Darts-clone-BSD-2-Clause.txt" "Darts-clone license"
+verify_locked_file \
   "${source_root}/deps/opencc/$(lock_value sources.librime.static_dependencies.opencc.embedded_components.rapidjson.source_path)" \
   "$(lock_value sources.librime.static_dependencies.opencc.embedded_components.rapidjson.source_sha256)" \
   "OpenCC vendored RapidJSON source"
@@ -859,7 +864,7 @@ project_runtime_license \
   "${repo_root}/$(lock_value sources.librime.static_dependencies.opencc.embedded_components.rapidjson.license_path)" \
   "$(lock_value sources.librime.static_dependencies.opencc.embedded_components.rapidjson.license_sha256)" \
   "${runtime_license_stage}/RapidJSON-1.1.0.txt" "RapidJSON license"
-[[ "$(find "${runtime_license_stage}" -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d ' ')" == 13 ]] ||
+[[ "$(find "${runtime_license_stage}" -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d ' ')" == "${runtime_license_count}" ]] ||
   fail "runtime license projection has an unexpected inventory"
 
 sdk="$(capture xcrun --sdk macosx --show-sdk-path)"
@@ -928,22 +933,22 @@ build_dependency() {
 }
 
 echo "build-rime-runtime: building pinned arm64 dependencies"
-build_dependency glog -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_GFLAGS=OFF
 build_dependency leveldb -DLEVELDB_BUILD_BENCHMARKS=OFF -DLEVELDB_BUILD_TESTS=OFF
 build_dependency marisa-trie -DBUILD_TESTING=OFF -DENABLE_TOOLS=OFF
+# OpenCC always links its own Darts fork. Isolate it from librime's Darts
+# implementation to prevent collisions between their inline C++ symbols.
 build_dependency opencc \
   -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DENABLE_GTEST=OFF \
   -DENABLE_BENCHMARK=OFF -DBUILD_PYTHON=OFF -DUSE_SYSTEM_MARISA=ON \
-  -DENABLE_DARTS=OFF \
   "-DLIBMARISA:FILEPATH=${deps_stage}/Linnet/lib/libmarisa.a" \
-  "-DCMAKE_CXX_FLAGS=${map_flags} -I${deps_stage}/Linnet/include -L${deps_stage}/Linnet/lib"
+  "-DCMAKE_CXX_FLAGS=${map_flags} -DDarts=OpenCCDarts -I${deps_stage}/Linnet/include -L${deps_stage}/Linnet/lib"
 opencc_cache="${work_root}/build-deps/opencc/CMakeCache.txt"
 rg -Fxq "LIBMARISA:FILEPATH=${deps_stage}/Linnet/lib/libmarisa.a" \
   "${opencc_cache}" || fail "OpenCC did not bind the locked standalone marisa"
 rg -Fxq 'USE_SYSTEM_MARISA:BOOL=ON' "${opencc_cache}" ||
   fail "OpenCC enabled its second vendored marisa implementation"
-rg -Fxq 'ENABLE_DARTS:BOOL=OFF' "${opencc_cache}" ||
-  fail "OpenCC enabled its second embedded Darts implementation"
+rg -Fq -- '-DDarts=OpenCCDarts' "${opencc_cache}" ||
+  fail "OpenCC Darts namespace isolation is missing"
 build_dependency yaml-cpp -DYAML_CPP_BUILD_CONTRIB=OFF -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF
 
 runtime_stage="${work_root}/runtime-stage"
@@ -982,7 +987,6 @@ cp "${runtime_build}/src/rime/build_config.h" "${runtime_prefix}/include/rime/bu
 cp -R "${source_root}/include/." "${runtime_prefix}/include/"
 cp "${deps_stage}/Linnet/include/marisa.h" "${runtime_prefix}/include/marisa.h"
 cp -R "${deps_stage}/Linnet/include/marisa" "${runtime_prefix}/include/marisa"
-cp -R "${deps_stage}/Linnet/include/glog" "${runtime_prefix}/include/glog"
 mkdir -p "${runtime_prefix}/include/rime/predict"
 cp \
   "${source_root}/plugins/predict/src/predict_db.h" \
@@ -1046,7 +1050,6 @@ fi
 
 [[ -f "${runtime_prefix}/include/rime_api.h" &&
    -f "${runtime_prefix}/include/rime/engine.h" &&
-   -f "${runtime_prefix}/include/glog/logging.h" &&
    -f "${runtime_prefix}/include/marisa.h" &&
    -f "${runtime_prefix}/include/marisa/stdio.h" &&
    -f "${runtime_prefix}/include/rime/predict/predict_engine.h" &&

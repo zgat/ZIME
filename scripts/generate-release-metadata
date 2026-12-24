@@ -101,6 +101,7 @@ predict_plugin = plugins.fetch("predict")
 lua_runtime = lua_plugin.fetch("thirdparty")
 static_dependencies = librime.fetch("static_dependencies")
 embedded_components = librime.fetch("embedded_components")
+opencc_darts = static_dependencies.dig("opencc", "embedded_components", "darts_clone")
 rapidjson = static_dependencies.dig("opencc", "embedded_components", "rapidjson")
 boost = lock.dig("build_inputs", "boost_headers")
 expected_groups = %w[squirrel_rime rime_ice hallelujah rime_wanxiang rime_lmdg_grammar]
@@ -113,7 +114,6 @@ fail_release("pinned librime checkout is unavailable") unless
   File.directory?(librime_root) && !File.symlink?(librime_root)
 
 static_git_names = {
-  "glog" => "glog",
   "leveldb" => "leveldb",
   "marisa-trie" => "marisa-trie",
   "opencc" => "opencc",
@@ -136,6 +136,7 @@ end
 
 runtime_license_specs = {
   "Boost-BSL-1.0.txt" => boost.fetch("license_sha256"),
+  "OpenCC-Darts-clone-BSD-2-Clause.txt" => opencc_darts.fetch("license_sha256"),
   "Darts-clone-BSD-3-Clause.txt" =>
     embedded_components.dig("darts_clone", "license_sha256"),
   "LevelDB-BSD-3-Clause.txt" =>
@@ -144,8 +145,6 @@ runtime_license_specs = {
     static_dependencies.dig("opencc", "license_sha256"),
   "RapidJSON-1.1.0.txt" =>
     rapidjson.fetch("license_sha256"),
-  "glog-BSD-3-Clause.txt" =>
-    static_dependencies.dig("glog", "license_sha256"),
   "librime-BSD-3-Clause.txt" => librime.fetch("license_sha256"),
   "librime-lua-BSD-3-Clause.txt" => lua_plugin.fetch("license_sha256"),
   "librime-octagram-BSD-3-Clause.txt" => octagram_plugin.fetch("license_sha256"),
@@ -230,9 +229,6 @@ notice = <<~NOTICE
 
   ## Statically linked and embedded runtime components
 
-  - glog (#{static_sources.fetch("glog").fetch("commit")[0, 12]}),
-    #{static_dependencies.dig("glog", "declared_license")}:
-    #{static_sources.fetch("glog").fetch("repository")}
   - LevelDB (#{static_sources.fetch("leveldb").fetch("commit")[0, 12]}),
     #{static_dependencies.dig("leveldb", "declared_license")}:
     #{static_sources.fetch("leveldb").fetch("repository")}
@@ -251,13 +247,15 @@ notice = <<~NOTICE
   - Darts-clone #{embedded_components.dig("darts_clone", "version")},
     #{embedded_components.dig("darts_clone", "declared_license")}, embedded
     by librime
+  - Darts-clone #{opencc_darts.fetch("version")},
+    #{opencc_darts.fetch("declared_license")}, embedded by OpenCC
   - RapidJSON #{rapidjson.fetch("version")},
     #{rapidjson.fetch("declared_license")}, vendored and
     owned at runtime by the exact OpenCC gitlink above
 
   RapidJSON's official URL in the lock identifies only the source of its
-  license text. OpenCC contains the shipped RapidJSON copy. Darts-clone occurs
-  once in this inventory and is contained by librime.
+  license text. OpenCC contains the shipped RapidJSON copy. The two different
+  Darts-clone versions have separate license files and SBOM entries.
 
   ## Direct data upstreams
 
@@ -429,16 +427,6 @@ packages = [
     comment: "The exact Lua thirdparty branch is embedded by librime-lua."
   ),
   spdx_package(
-    name: "glog", id: "SPDXRef-Package-glog",
-    version: static_sources.dig("glog", "commit"),
-    download: static_sources.dig("glog", "repository"),
-    declared: static_dependencies.dig("glog", "declared_license"),
-    purpose: "LIBRARY", refs: [vcs_reference(
-      static_sources.dig("glog", "repository"),
-      static_sources.dig("glog", "commit")
-    )]
-  ),
-  spdx_package(
     name: "LevelDB", id: "SPDXRef-Package-LevelDB",
     version: static_sources.dig("leveldb", "commit"),
     download: static_sources.dig("leveldb", "repository"),
@@ -489,7 +477,13 @@ packages = [
     version: embedded_components.dig("darts_clone", "version"),
     download: "NOASSERTION",
     declared: embedded_components.dig("darts_clone", "declared_license"),
-    purpose: "LIBRARY", comment: "Embedded once in the shipped librime package."
+    purpose: "LIBRARY", comment: "Embedded by librime."
+  ),
+  spdx_package(
+    name: "Darts-clone", id: "SPDXRef-Package-OpenCC-Darts-clone",
+    version: opencc_darts.fetch("version"), download: "NOASSERTION",
+    declared: opencc_darts.fetch("declared_license"), purpose: "LIBRARY",
+    comment: "OpenCC implementation in an isolated C++ namespace."
   ),
   spdx_package(
     name: "RapidJSON", id: "SPDXRef-Package-RapidJSON",
@@ -610,7 +604,6 @@ relationships = [
     "SPDXRef-Package-librime-octagram", "STATIC_LINK", "SPDXRef-Package-Boost"
   ),
   relationship("SPDXRef-Package-Linnet", "STATIC_LINK", "SPDXRef-Package-Boost"),
-  relationship("SPDXRef-Package-librime", "STATIC_LINK", "SPDXRef-Package-glog"),
   relationship("SPDXRef-Package-librime", "STATIC_LINK", "SPDXRef-Package-LevelDB"),
   relationship("SPDXRef-Package-librime", "STATIC_LINK", "SPDXRef-Package-marisa"),
   relationship("SPDXRef-Package-librime", "STATIC_LINK", "SPDXRef-Package-OpenCC"),
@@ -623,6 +616,7 @@ relationships = [
   relationship(
     "SPDXRef-Package-librime-predict", "STATIC_LINK", "SPDXRef-Package-Darts-clone"
   ),
+  relationship("SPDXRef-Package-OpenCC", "CONTAINS", "SPDXRef-Package-OpenCC-Darts-clone"),
   relationship("SPDXRef-Package-OpenCC", "CONTAINS", "SPDXRef-Package-RapidJSON")
 ]
 

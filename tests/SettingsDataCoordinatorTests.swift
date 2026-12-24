@@ -2653,7 +2653,7 @@ struct SettingsDataCoordinatorTests {
   ) throws -> [String: String] {
     let installation = directory.appending(path: "installation.yaml")
     guard !(try String(contentsOf: installation, encoding: .utf8)).contains("sync_dir:") else {
-      throw TestFailure.fixture
+      fail("deployment persisted the temporary UserData sync directory for \(name)")
     }
     try runDictionaryTool(["--backup", name], directory: directory)
     let sync = directory.appending(path: "sync", directoryHint: .isDirectory)

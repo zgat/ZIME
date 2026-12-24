@@ -43,7 +43,7 @@ extension SquirrelInputController {
       // Native segments own explicit translations. A partial choice remains
       // marked with its raw tail; learning still observes the source candidate.
       success = commitOverride.withCString {
-        rimeAPI.select_candidate_with_text(session, sourceAbsoluteIndex, $0)
+        zimeAPI?.select_candidate_with_text(session, sourceAbsoluteIndex, $0) ?? false
       }
     } else {
       success = rimeAPI.select_candidate(session, sourceAbsoluteIndex)

@@ -233,7 +233,6 @@ enum LinnetSettingsContract {
   }
 
   private static let backupRetentionPolicyKey = "backup.retention_policy"
-  private static let cloudSyncLastAttemptKey = "cloud_sync.last_attempt_v1"
   private static let inputMethodConnectionKey = "InputMethodConnectionName"
   static func hostBundle(startingAt bundle: Bundle = .main) -> Bundle? {
     if isInputMethod(bundle) {
@@ -269,20 +268,6 @@ enum LinnetSettingsContract {
   ) -> Bool {
     guard let defaults = hostDefaults(startingAt: bundle) else { return false }
     defaults.set(policy.rawValue, forKey: backupRetentionPolicyKey)
-    return true
-  }
-
-  static func cloudSyncLastAttempt(startingAt bundle: Bundle = .main) -> Date? {
-    hostDefaults(startingAt: bundle)?.object(forKey: cloudSyncLastAttemptKey) as? Date
-  }
-
-  @discardableResult
-  static func setCloudSyncLastAttempt(
-    _ date: Date,
-    startingAt bundle: Bundle = .main
-  ) -> Bool {
-    guard let defaults = hostDefaults(startingAt: bundle) else { return false }
-    defaults.set(date, forKey: cloudSyncLastAttemptKey)
     return true
   }
 

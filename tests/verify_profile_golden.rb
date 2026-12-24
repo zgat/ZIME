@@ -430,7 +430,7 @@ def compile_prism_probe(runtime, work_root)
   require_golden(File.directory?(boost), "Boost headers are unavailable")
   _stdout, stderr, status = TestProcess.capture(
     compiler.strip, "-isysroot", sdk.strip, "-std=c++17", "-O2", "-Wall", "-Wextra",
-    "-Werror", "-DGLOG_USE_GLOG_EXPORT", "-isystem", runtime.fetch(:includes),
+    "-Werror", "-isystem", runtime.fetch(:includes),
     "-isystem", boost, source, runtime.fetch(:dylib), "-o", output, timeout: 180
   )
   require_golden(status.success?, "prism mapping probe compilation failed:\n#{stderr}")

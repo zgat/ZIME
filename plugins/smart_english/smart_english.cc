@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -144,12 +145,8 @@ bool HasHostShortcutModifier(const KeyEvent& key) {
          0;
 }
 
-// `ascii_composer` immediately precedes this processor and remains the sole
-// owner of Shift tap/chord/hold classification. Its inline policy preserves
-// the input until this owner rebuilds it in the destination schema.
-// A true ascii_mode on Shift release therefore means librime accepted one
-// isolated Shift tap. Linnet maps only that accepted transition to its Smart
-// English schema; Caps Lock remains the explicit raw-ASCII path.
+// The paired ascii_composer handles Caps Lock only. Classify physical Shift
+// here so 1.19 never replaces a partially confirmed buffer with raw keys.
 class ModeSwitchProcessor : public Processor {
  public:
   explicit ModeSwitchProcessor(const Ticket& ticket)
@@ -162,15 +159,40 @@ class ModeSwitchProcessor : public Processor {
     if (direct_chinese_schema_ == kSmartEnglishSchema) {
       direct_chinese_schema_.clear();
     }
+    if (engine_ && engine_->context()) {
+      auto reset = [this](Context*) { ResetGesture(); };
+      abort_ = engine_->context()->abort_notifier().connect(reset);
+      commit_ = engine_->context()->commit_notifier().connect(reset);
+    }
+  }
+
+  ~ModeSwitchProcessor() override {
+    abort_.disconnect();
+    commit_.disconnect();
   }
 
   ProcessResult ProcessKeyEvent(const KeyEvent& key) override {
-    if (!engine_ || !key.release() ||
-        (key.keycode() != XK_Shift_L && key.keycode() != XK_Shift_R)) {
+    if (!engine_ || !engine_->context()) return kNoop;
+    Context* context = engine_->context();
+    if (context->get_option("ascii_mode") || key.caps() ||
+        HasHostShortcutModifier(key) || !IsModifierKey(key.keycode())) {
+      ResetGesture();
       return kNoop;
     }
-    Context* context = engine_->context();
-    if (!context || !context->get_option("ascii_mode")) return kNoop;
+    const int side = key.keycode();
+    const auto now = std::chrono::steady_clock::now();
+    if (!key.release()) {
+      if (pressed_.insert(side).second && pressed_.size() == 1) {
+        expires_ = now + std::chrono::milliseconds(500);
+      }
+      if (pressed_.size() > 1) chord_ = true;
+      return kNoop;
+    }
+    if (!pressed_.erase(side) || !pressed_.empty()) return kNoop;
+    const bool tap = !chord_ && now < expires_ &&
+                     (side == XK_Shift_L || side == XK_Shift_R);
+    ResetGesture();
+    if (!tap) return kNoop;
     const string current_schema = engine_->schema()->schema_id();
     string return_schema;
     if (current_schema == kSmartEnglishSchema) {
@@ -204,10 +226,7 @@ class ModeSwitchProcessor : public Processor {
     }
     confirmed.Forward();
 
-    // Do not expose ascii_composer's transient classification state after the
-    // schema change. Each context owns its paired Chinese return identity;
-    // process-global schema history must not couple simultaneous sessions.
-    context->set_option("ascii_mode", false);
+    // Schema history belongs to this input session.
     ResetContinuationState(context, predict_engine_);
     if (current_schema == kSmartEnglishSchema) {
       context->set_property(kModeReturnSchemaProperty, "");
@@ -227,6 +246,16 @@ class ModeSwitchProcessor : public Processor {
   }
 
  private:
+  void ResetGesture() {
+    pressed_.clear();
+    chord_ = false;
+  }
+
+  rime::connection abort_;
+  rime::connection commit_;
+  std::set<int> pressed_;
+  std::chrono::steady_clock::time_point expires_{};
+  bool chord_ = false;
   const an<PredictEngine> predict_engine_;
   string direct_chinese_schema_;
 };
@@ -1119,7 +1148,8 @@ class SmartEnglishTranslator : public Translator {
     }
     SetSentenceBoundary(context, false);
     const string previous = tokens.empty() ? string() : tokens.back();
-    if (options_.learning_enabled && !previous.empty()) {
+    if (options_.learning_enabled && !context->get_option("private_mode") &&
+        !previous.empty()) {
       auto bigrams = SessionBigrams::Load(context->get_property(kBigramProperty));
       bigrams.Learn(previous, token);
       context->set_property(kBigramProperty, bigrams.Serialize());

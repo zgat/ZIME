@@ -122,9 +122,6 @@ compile_run presentation-status \
   sources/LinnetSettings/SettingsRuntimeReachability.swift \
   sources/LinnetSettings/SettingsPresentationStatus.swift \
   tests/SettingsPresentationStatusTests.swift
-compile_run rime-sync-controller \
-  sources/LinnetSettings/LinnetRimeSyncController.swift \
-  tests/LinnetRimeSyncControllerTests.swift
 compile_run settings-session \
   sources/LinnetPackContract.swift \
   sources/LinnetDataChannel.swift \

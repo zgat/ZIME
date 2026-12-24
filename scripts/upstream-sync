@@ -230,7 +230,6 @@ def load_lock
   require_string(librime, "license_sha256", SHA256)
   static_dependencies = require_hash(librime, "static_dependencies")
   expected_static_dependencies = {
-    "glog" => ["BSD-3-Clause", "COPYING"],
     "leveldb" => ["BSD-3-Clause", "LICENSE"],
     "marisa-trie" => ["BSD-2-Clause OR LGPL-2.1-or-later", "COPYING.md"],
     "opencc" => ["Apache-2.0", "LICENSE"],
@@ -264,7 +263,15 @@ def load_lock
   opencc = require_hash(static_dependencies, "opencc")
   opencc_components = require_hash(opencc, "embedded_components")
   fail_lock("unexpected OpenCC embedded component set") unless
-    opencc_components.keys == ["rapidjson"]
+    opencc_components.keys.sort == %w[darts_clone rapidjson]
+  opencc_darts = require_hash(opencc_components, "darts_clone")
+  fail_lock("unexpected OpenCC Darts source or license") unless
+    require_string(opencc_darts, "version") == "0.32h" &&
+    require_string(opencc_darts, "source_path") == "deps/darts-clone-0.32h/include/darts.h" &&
+    require_string(opencc_darts, "declared_license") == "BSD-2-Clause" &&
+    require_string(opencc_darts, "license_path") == "deps/darts-clone-0.32h/COPYING.md"
+  require_string(opencc_darts, "source_sha256", SHA256)
+  require_string(opencc_darts, "license_sha256", SHA256)
   rapidjson = require_hash(opencc_components, "rapidjson")
   fail_lock("unexpected RapidJSON version") unless
     require_string(rapidjson, "version") == "1.1.0"

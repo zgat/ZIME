@@ -35,7 +35,9 @@ int main(int argc, char** argv) {
   traits.distribution_code_name = "linnet-grammar-test";
   traits.distribution_version = "0.1.0";
   traits.app_name = "rime.linnet-grammar-test";
-  traits.min_log_level = 2;
+  // The isolated grammar check needs both the selected model name and its
+  // loaded path. The 1.19 logger filters INFO before writing to stderr.
+  traits.min_log_level = RIME_LOG_INFO;
   traits.log_dir = "";
 
   api->setup(&traits);

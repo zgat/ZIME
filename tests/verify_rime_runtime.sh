@@ -13,7 +13,7 @@ probes=(
   --zime-bilingual-probe --zime-alphanumeric-probe --zime-case-probe
   --zime-shortcuts-probe --zime-paging-probe --zime-soak-probe --mixed-input-probe
   --mixed-latency-probe --warm-session-probe --cold-client-probe
-  --profile-key-matrix-probe --fast-config-reload-probe --live-sync-probe
+  --profile-key-matrix-probe --fast-config-reload-probe --userdb-upgrade-probe
 )
 if [[ $# -eq 1 && "$1" == --list-probes ]]; then
   printf '%s\n' "${probes[@]}"
@@ -233,7 +233,7 @@ begin_phase "compile native smoke harnesses"
 cxx="$(xcrun --find clang++)"
 linnet_test_call ruby tests/cxx_test_cache.rb "${repo_root}/build/cxx-test-cache" "${scratch}/rime-smoke" -- \
   "${cxx}" -isysroot "${sdk}" -std=c++17 -O2 -Wall -Wextra -Werror \
-  -DGLOG_USE_GLOG_EXPORT -isystem librime/dist/include \
+  -isystem librime/dist/include \
   -isystem build/dependencies/boost tests/rime_smoke_test.cc \
   plugins/smart_english/smart_english_index.cc \
   lib/librime.1.dylib lib/rime-plugins/librime-lua.dylib \
@@ -266,6 +266,12 @@ if ! linnet_test_run 600 /bin/bash -o pipefail -c '
     "${scratch}/stderr" "${scratch}/stdout" "${scratch}/rime-smoke" "${smoke_args[@]}"; then
   tail -n 160 "${scratch}/stdout" >&2 || true
   tail -n 160 "${scratch}/stderr" >&2 || true
+  exit 1
+fi
+# Explicit mixed-script choices used to commit correctly while leaking their
+# synthetic syllable ID into the persistent native dictionary.
+if grep -Fq "Error translating syllable_id" "${scratch}/stderr"; then
+  echo "Invalid dictionary syllable during candidate learning" >&2
   exit 1
 fi
 end_phase "run native candidate matrix"
@@ -353,8 +359,8 @@ if [[ -n "${runtime_probe}" ]]; then
     echo "Linnet native Rime formal eight-profile key matrix: PASS"
   elif [[ "${runtime_probe}" == --zime-paging-probe ]]; then
     echo "ZIME native Rime paging boundaries: PASS"
-  elif [[ "${runtime_probe}" == --live-sync-probe ]]; then
-    echo "Linnet native Rime live synchronization: PASS"
+  elif [[ "${runtime_probe}" == --userdb-upgrade-probe ]]; then
+    echo "ZIME native Rime userdb upgrade: PASS"
   else
     echo "ZIME native Rime ${runtime_probe}: PASS"
   fi
@@ -362,14 +368,17 @@ if [[ -n "${runtime_probe}" ]]; then
 fi
 
 rg -Fq 'shared PredictEngine factory/engine identity: PASS' "${scratch}/stdout"
-test "$(LC_ALL=C grep -a -F -c 'loading predict db:' "${scratch}/stderr")" -eq 1
+if ! test "$(LC_ALL=C grep -a -F -c 'loading predict db:' "${scratch}/stderr")" -eq 1; then
+  echo "Expected exactly one PredictDb load in the default matrix's INFO log" >&2
+  exit 1
+fi
 
 lifecycle_user="${scratch}/lifecycle-user"
 mkdir "${lifecycle_user}"
 cp -R "${user}/." "${lifecycle_user}/"
 
-# Exercise librime's canonical multi-device user-dictionary merge. Linnet only
-# schedules this upstream owner; it never interprets snapshot rows itself.
+# Exercise librime's offline multi-device user-dictionary merge separately
+# from recovery of the previous Host's interrupted local merge journals.
 begin_phase "verify upstream user-dictionary sync"
 sync_root="${scratch}/rime-sync"
 device_a="${scratch}/device-a"
@@ -411,11 +420,11 @@ for dictionary in linnet_zh linnet_en; do
   rg -Fq $'linnetcloudb\t' "${export_file}"
 done
 echo "Linnet upstream multi-device user dictionary sync: PASS"
-live_sync_user="${scratch}/live-sync-user"
-mkdir "${live_sync_user}"
-cp -R "${user}/." "${live_sync_user}/"
+upgrade_user="${scratch}/userdb-upgrade-user"
+mkdir "${upgrade_user}"
+cp -R "${user}/." "${upgrade_user}/"
 DYLD_LIBRARY_PATH="${repo_root}/lib:${repo_root}/lib/rime-plugins" \
-  linnet_test_run 600 "${scratch}/rime-smoke" "${shared}" "${live_sync_user}" --live-sync-probe
+  linnet_test_run 600 "${scratch}/rime-smoke" "${shared}" "${upgrade_user}" --userdb-upgrade-probe
 end_phase "verify upstream user-dictionary sync"
 
 # Exercise the production-shaped exact-11 configuration reload in its own

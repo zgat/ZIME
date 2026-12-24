@@ -9,7 +9,6 @@ extension SquirrelApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
-    rimeSyncController.stop()
     removeObservers()
     transactionMonitor?.cancel()
     transactionMonitor = nil
@@ -77,6 +76,7 @@ extension SquirrelApplicationDelegate {
     // an existing runtime owns them would publish bytes it has not activated.
     guard !isRimeRunning else { return activeSettingsRevision != nil }
     isRimeInputSuspended = true
+    guard let runtime = runtimeDataSnapshot else { return false }
     func failStart(_ message: String) -> Bool {
       print(message)
       isRimeInputSuspended = true
@@ -88,18 +88,14 @@ extension SquirrelApplicationDelegate {
     do {
       switch startup {
       case .deployedConfiguration:
-        guard let source = Bundle.main.url(forResource: "squirrel", withExtension: "yaml"),
-          let runtime = runtimeDataSnapshot
+        guard let source = Bundle.main.url(forResource: "squirrel", withExtension: "yaml")
         else { throw LinnetSettingsProjectionRenderer.Failure.unsafeFile("squirrel.yaml") }
         try LinnetSettingsProjectionRenderer.reconcileCoreConfiguration(
           source: source, to: runtime.userDataDirectory,
           stagingDirectory: runtime.stagingDirectory)
         settingsSnapshot = try reconcileLiveSettings()
       case .preparedPersonalData:
-        guard let directory = runtimeDataSnapshot?.userDataDirectory else {
-          throw LinnetSettingsDocumentStore.Failure.unsafePath("UserData")
-        }
-        settingsSnapshot = try LinnetSettingsDocumentStore.snapshot(from: directory)
+        settingsSnapshot = try LinnetSettingsDocumentStore.snapshot(from: runtime.userDataDirectory)
       }
     } catch {
       print("Linnet settings reconciliation failed.")
@@ -113,14 +109,19 @@ extension SquirrelApplicationDelegate {
     let octagramLoaded = "octagram".withCString {
       rimeAPI.find_module($0) != nil
     }
-    guard smartEnglishLoaded, octagramLoaded else {
+    guard smartEnglishLoaded, octagramLoaded, zime_api_v1(rime_get_api_stdbool()) != nil else {
       // A schema with an unknown filter can still create sessions. Finalize
       // instead of silently degrading the product's English contract.
       return failStart("Required Linnet runtime component is unavailable.")
     }
+    let schemaID = settingsSnapshot.document.input.chineseProfile.schemaID
+    func hasCurrentPrisms() -> Bool {
+      LinnetRimeWarmSession.hasCurrentPrisms(
+        staging: runtime.stagingDirectory, prebuilt: runtime.prebuiltDataDirectory, chineseSchema: schemaID)
+    }
     if case .deployedConfiguration(let fullCheck) = startup {
-      // check for configuration updates
-      if rimeAPI.start_maintenance(fullCheck) {
+      // An unchanged YAML timestamp does not imply a compatible binary index.
+      if rimeAPI.start_maintenance(fullCheck || !hasCurrentPrisms()) {
         // Maintenance disables Service::CreateSession. Do not publish Host
         // readiness or deploy another config task until its worker has exited.
         rimeAPI.join_maintenance_thread()
@@ -129,10 +130,7 @@ extension SquirrelApplicationDelegate {
         return failStart("Linnet runtime configuration deployment failed.")
       }
     }
-    guard warmRimeSession.prepare(
-      using: rimeAPI,
-      schemaID: settingsSnapshot.document.input.chineseProfile.schemaID
-    ) != nil else {
+    guard hasCurrentPrisms(), warmRimeSession.prepare(using: rimeAPI, schemaID: schemaID) != nil else {
       return failStart("Linnet runtime session readiness check failed.")
     }
     guard loadSettings() else {
@@ -155,7 +153,6 @@ extension SquirrelApplicationDelegate {
       inputController.resetModifierEpoch()
     }
     isRimeInputSuspended = false
-    rimeSyncController.start()
   }
   private func startStaleSessionCleaner() {
     staleSessionCleaner?.invalidate()
@@ -278,19 +275,9 @@ extension SquirrelApplicationDelegate {
 }
 
 extension SquirrelApplicationDelegate {
-  func performRimeUserDataSync(directory: URL) -> LinnetRimeSyncOutcome {
-    guard activeDataTransaction == nil, canAcceptRimeInput else { return .busy }
-    switch directory.path.withCString({ rimeAPI.sync_user_data_step($0) }) {
-    case 0: return .completed
-    case 1: return .inProgress
-    case 2: return .deferred
-    default: return .failed
-    }
-  }
   // Finish the one current composition, close the input gate, then invalidate
   // every controller's Rime generation. Controllers recover on their next key.
   private func invalidateRimeSessions() {
-    rimeSyncController.stop()
     if let inputController = panel?.inputController {
       if canAcceptRimeInput {
         inputController.commitCurrentComposition()
@@ -346,48 +333,16 @@ extension SquirrelApplicationDelegate {
       publishSettingsCandidate(request, scope: .appearance)
     case .reloadConfiguration:
       publishSettingsCandidate(request, scope: .configuration)
-    case .reloadLearningSync:
-      rimeSyncController.reload()
-      let health = runtimeHealth()
+    case .reloadLearningSync, .synchronizeLearning:
+      // Accept legacy IPC envelopes without starting a background sync or
+      // acknowledging a write that this local-only Host cannot perform.
       reply(
         to: request.transactionID,
-        status: health.state,
-        code: .learningSyncConfigurationReloaded,
-        detail: "The learning synchronization configuration was reloaded.",
-        health: health
+        status: .rejected,
+        code: .learningSyncUnavailable,
+        detail: "Live learning synchronization is unavailable.",
+        health: runtimeHealth()
       )
-    case .synchronizeLearning:
-      rimeSyncController.synchronizeNow { [weak self] result in
-        guard let self else { return }
-        let health = runtimeHealth()
-        let status: LinnetSettingsContract.RuntimeStatus
-        let code: LinnetSettingsContract.RuntimeReplyCode
-        let detail: String
-        switch result {
-        case .completed:
-          status = .running
-          code = .learningSyncCompleted
-          detail = "Immediate learning synchronization completed."
-        case .deferred:
-          status = .degraded
-          code = .learningSyncDeferred
-          detail = "Immediate learning synchronization was deferred without losing pending input."
-        case .unavailable:
-          status = .rejected
-          code = .learningSyncUnavailable
-          detail = "The learning synchronization location is unavailable."
-        case .failed:
-          status = .failed
-          code = .learningSyncFailed
-          detail = "Immediate learning synchronization failed."
-        }
-        transactionReply(.init(
-          transactionID: request.transactionID,
-          status: status,
-          code: code,
-          detail: detail,
-          health: health))
-      }
     }
   }
 

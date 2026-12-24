@@ -18,6 +18,7 @@ final class SquirrelInputController: IMKInputController {
 
   weak var activeClient: IMKTextInput?
   let rimeAPI: RimeApi_stdbool = rime_get_api_stdbool().pointee
+  var zimeAPI: ZimeApiV1? { zime_api_v1(rime_get_api_stdbool())?.pointee }
   private var preedit: String = ""
   private var selRange: NSRange = .empty
   private var caretPos: Int = 0
@@ -446,7 +447,7 @@ extension SquirrelInputController {
       return
     }
     guard sessionIsCurrent() else { return }
-    _ = rimeAPI.commit_raw_input(session)
+    _ = zimeAPI?.commit_raw_input(session)
     rimeConsumeCommittedText(to: targetClient)
   }
 

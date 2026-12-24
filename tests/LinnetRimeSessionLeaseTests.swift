@@ -28,11 +28,46 @@ struct LinnetRimeSessionLeaseTests {
             "a retired lease remained authoritative")
     require(LinnetRimeSessionLease.acquire(identifier: 0) == nil,
             "the invalid session identifier acquired ownership")
+    testPrismUpgrade()
     testWarmSessionReusesRetiredIdentifier()
     testAllSessionRetirement()
     testWarmSessionCannotDestroyReassignedIdentifier()
     testWarmSessionFailedPrimeReleasesItsLease()
     print("LinnetRimeSessionLeaseTests: PASS")
+  }
+
+  private static func testPrismUpgrade() {
+    let root = LinnetTestScratch.directory.appendingPathComponent(UUID().uuidString)
+    let staging = root.appendingPathComponent("Build")
+    let prebuilt = root.appendingPathComponent("prebuilt")
+    defer { try? FileManager.default.removeItem(at: root) }
+    func ready() -> Bool {
+      LinnetRimeWarmSession.hasCurrentPrisms(
+        staging: staging, prebuilt: prebuilt, chineseSchema: "linnet_zh_pinyin")
+    }
+    do {
+      try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+      try FileManager.default.createDirectory(at: prebuilt, withIntermediateDirectories: true)
+      let old = Data("Rime::Prism/4.0\0".utf8)
+      let current = Data("Rime::Prism/5.0\0".utf8)
+      require(!ready(), "missing indexes should trigger maintenance")
+      for name in ["linnet_zh_pinyin", "radical_pinyin", "linnet_en"] {
+        try current.write(to: prebuilt.appendingPathComponent("\(name).prism.bin"))
+      }
+      require(ready(), "current bundled indexes should be usable without a rebuild")
+      let local = staging.appendingPathComponent("linnet_en.prism.bin")
+      try old.write(to: local)
+      require(!ready(), "an outdated staged index must not shadow a new bundled index")
+      try current.write(to: local)
+      try old.write(to: prebuilt.appendingPathComponent("radical_pinyin.prism.bin"))
+      require(!ready(), "a retained 4.0 pack needs index regeneration after a Core update")
+      try current.write(to: staging.appendingPathComponent("radical_pinyin.prism.bin"))
+      require(ready(), "regenerated 5.0 indexes should take priority over the retained pack")
+      try current.dropLast().write(to: local)
+      require(!ready(), "truncated index signature accepted")
+    } catch {
+      fail("cannot stage spelling index fixtures: \(error)")
+    }
   }
 
   private static func testWarmSessionReusesRetiredIdentifier() {

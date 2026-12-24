@@ -32,13 +32,13 @@ Linnet is an independent macOS distribution derived from
 - [librime-octagram](https://github.com/lotem/librime-octagram), the shipped
   grammar plugin code;
 - [librime-predict](https://github.com/rime/librime-predict);
-- glog, LevelDB, marisa-trie, OpenCC, yaml-cpp and Boost static components;
-- Darts-clone embedded by librime; and
+- LevelDB, marisa-trie, OpenCC, yaml-cpp and Boost static components;
+- Darts-clone 0.32 embedded by librime and 0.32h embedded by OpenCC, and
 - RapidJSON vendored by OpenCC. The RapidJSON license source URL is not a
   second runtime source owner.
 
-The generated SBOM records Darts-clone once under librime and RapidJSON under
-OpenCC. Exact license expressions and license files belong to the generated
+The generated SBOM records both Darts-clone versions separately and
+attributes RapidJSON to OpenCC. Exact license expressions and license files belong to the generated
 release metadata, not this unversioned guide.
 
 ## Shipped language data

@@ -404,7 +404,7 @@ DisplayLearningFilter::DisplayLearningFilter(const Ticket& ticket) : Filter(tick
 DisplayLearningFilter::~DisplayLearningFilter() { commit_connection_.disconnect(); }
 
 void DisplayLearningFilter::OnCommit(Context* context) {
-  if (!dictionary_ || !context) return;
+  if (!dictionary_ || !context || context->get_option("private_mode")) return;
   for (const auto& segment : context->composition()) {
     const auto candidate = segment.GetSelectedCandidate();
     if (!candidate || segment.status < Segment::kSelected ||
@@ -413,9 +413,7 @@ void DisplayLearningFilter::OnCommit(Context* context) {
     const auto code = DisplayChoiceCode(context->input().substr(
         candidate->start(), candidate->end() - candidate->start()));
     if (code.empty()) continue;
-    // Lookup refreshes the shared userdb tick before this writer updates it.
-    UserDictEntryIterator existing;
-    dictionary_->LookupWords(&existing, code, false);
+    // librime 1.19 refreshes the shared tick inside UpdateEntry.
     DictEntry entry;
     entry.custom_code = code + " ";
     entry.text = candidate->text();

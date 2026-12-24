@@ -1,12 +1,29 @@
 // Copyright Linnet contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import Foundation
+
 /// Retains one composition-free Rime session for the Host lifetime so shared
 /// dictionaries, grammar, and bilingual indexes are initialized off the first
 /// client key path. Client composition remains owned by each IMK controller.
 final class LinnetRimeWarmSession {
   private var lease: LinnetRimeSessionLease?
   var identifier: RimeSessionId { lease?.identifier ?? 0 }
+
+  // A session can be created even when librime rejected its spelling index.
+  // Follow the engine's lookup order. A cached 4.0 file shadows a new pack,
+  // while a Core-only update must build 5.0 from the retained pack's tables.
+  static func hasCurrentPrisms(staging: URL, prebuilt: URL, chineseSchema: String) -> Bool {
+    let signature = Data("Rime::Prism/5.0\0".utf8)
+    return [chineseSchema, "linnet_en", "radical_pinyin"].allSatisfy { schema in
+      let name = "\(schema).prism.bin"
+      let local = staging.appendingPathComponent(name)
+      let file = FileManager.default.fileExists(atPath: local.path) ? local : prebuilt.appendingPathComponent(name)
+      guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+      defer { try? handle.close() }
+      return (try? handle.read(upToCount: signature.count)) == signature
+    }
+  }
 
   func prepare(using api: RimeApi_stdbool, schemaID: String) -> RimeSessionId? {
     guard identifier == 0, !schemaID.isEmpty else { return nil }

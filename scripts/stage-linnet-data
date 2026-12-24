@@ -246,38 +246,49 @@ cp -X \
   "${english_root}/linnet.english-data-manifest.json" \
   "${plum_stage}/"
 
+# Only the selected presets and their complete dictionary closure belong in
+# the language pack. Check nested groups and normalization dictionaries too.
+opencc_configs=(
+  hk2s.json jp2t.json s2hk.json s2t.json s2tw.json s2twp.json
+  t2hk.json t2jp.json t2s.json t2tw.json tw2s.json tw2sp.json
+)
+opencc_tables=(
+  CJK_Compatibility_Ideographs.ocd2
+  HKVariants.ocd2 HKVariantsPhrases.ocd2 HKVariantsRev.ocd2 HKVariantsRevPhrases.ocd2
+  JPShinjitaiCharacters.ocd2 JPShinjitaiCharactersRev.ocd2 JPShinjitaiPhrases.ocd2
+  STCharacters.ocd2 STPhrases.ocd2 STPhrases_GeneratedFromRegionalPhrases.ocd2
+  TSCharacters.ocd2 TSCharactersExt.ocd2 TSPhrases.ocd2
+  TWPhrases.ocd2 TWPhrasesRev.ocd2 TWVariants.ocd2 TWVariantsPhrases.ocd2
+  TWVariantsRev.ocd2 TWVariantsRevPhrases.ocd2
+)
+ruby -rjson -e '
+  presets, tables = ARGV.partition { |name| name.end_with?(".json") }
+  files = []
+  visit = lambda do |node|
+    case node
+    when Array then node.each(&visit)
+    when Hash
+      files << node.fetch("file") if node.key?("file")
+      node.each_value(&visit)
+    end
+  end
+  presets.each { |name| visit.call(JSON.parse(File.read(File.join("librime/share/opencc", name)))) }
+  abort "OpenCC dictionary inventory differs from preset references" unless files.uniq.sort == tables.sort
+' "${opencc_configs[@]}" "${opencc_tables[@]}"
+for file in "${opencc_configs[@]}" "${opencc_tables[@]}"; do
+  cp -X "librime/share/opencc/${file}" "${opencc_stage}/"
+done
+# OpenCC now requires an explicit group match policy. Preserve the previous
+# priority of emoji.txt over others.txt without editing the upstream checkout.
+ruby -rjson -e '
+  config = JSON.parse(File.read(ARGV.fetch(0)))
+  group = config.fetch("conversion_chain").first.fetch("dict")
+  abort "unexpected emoji dictionary group" unless group.fetch("type") == "group" &&
+    group.fetch("dicts").map { |item| item.fetch("file") } == %w[emoji.txt others.txt]
+  group["match_policy"] ||= "short_circuit"
+  File.write(ARGV.fetch(1), JSON.pretty_generate(config) + "\n")
+' "${ice_root}/opencc/emoji.json" "${opencc_stage}/emoji.json"
 cp -X \
-  librime/share/opencc/HKVariants.ocd2 \
-  librime/share/opencc/HKVariantsRev.ocd2 \
-  librime/share/opencc/HKVariantsRevPhrases.ocd2 \
-  librime/share/opencc/JPShinjitaiCharacters.ocd2 \
-  librime/share/opencc/JPShinjitaiPhrases.ocd2 \
-  librime/share/opencc/JPVariants.ocd2 \
-  librime/share/opencc/JPVariantsRev.ocd2 \
-  librime/share/opencc/STCharacters.ocd2 \
-  librime/share/opencc/STPhrases.ocd2 \
-  librime/share/opencc/TSCharacters.ocd2 \
-  librime/share/opencc/TSPhrases.ocd2 \
-  librime/share/opencc/TWPhrases.ocd2 \
-  librime/share/opencc/TWPhrasesRev.ocd2 \
-  librime/share/opencc/TWVariants.ocd2 \
-  librime/share/opencc/TWVariantsRev.ocd2 \
-  librime/share/opencc/TWVariantsRevPhrases.ocd2 \
-  librime/share/opencc/hk2s.json \
-  librime/share/opencc/jp2t.json \
-  librime/share/opencc/s2hk.json \
-  librime/share/opencc/s2t.json \
-  librime/share/opencc/s2tw.json \
-  librime/share/opencc/s2twp.json \
-  librime/share/opencc/t2hk.json \
-  librime/share/opencc/t2jp.json \
-  librime/share/opencc/t2s.json \
-  librime/share/opencc/t2tw.json \
-  librime/share/opencc/tw2s.json \
-  librime/share/opencc/tw2sp.json \
-  "${opencc_stage}/"
-cp -X \
-  "${ice_root}/opencc/emoji.json" \
   "${ice_root}/opencc/emoji.txt" \
   "${ice_root}/opencc/others.txt" \
   "${opencc_stage}/"
@@ -304,13 +315,7 @@ assert_file_set "${plum_stage}/dicts" \
   yiren.dict.yaml wuzhong.dict.yaml taifeng.dict.yaml \
   fangyan.dict.yaml legacy_names.dict.yaml ext.dict.yaml
 assert_file_set "${opencc_stage}" \
-  HKVariants.ocd2 HKVariantsRev.ocd2 HKVariantsRevPhrases.ocd2 \
-  JPShinjitaiCharacters.ocd2 JPShinjitaiPhrases.ocd2 JPVariants.ocd2 \
-  JPVariantsRev.ocd2 STCharacters.ocd2 STPhrases.ocd2 TSCharacters.ocd2 \
-  TSPhrases.ocd2 TWPhrases.ocd2 TWPhrasesRev.ocd2 TWVariants.ocd2 \
-  TWVariantsRev.ocd2 TWVariantsRevPhrases.ocd2 emoji.json emoji.txt hk2s.json \
-  jp2t.json others.txt s2hk.json s2t.json s2tw.json s2twp.json t2hk.json \
-  t2jp.json t2s.json t2tw.json tw2s.json tw2sp.json
+  "${opencc_configs[@]}" "${opencc_tables[@]}" emoji.json emoji.txt others.txt
 
 expected_directories='dicts'
 actual_directories="$(find "${plum_stage}" -mindepth 1 -maxdepth 1 -type d \

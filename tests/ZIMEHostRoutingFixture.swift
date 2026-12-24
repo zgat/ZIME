@@ -53,6 +53,7 @@ extension NSApplication { var squirrelAppDelegate: FixtureDelegate { fixtureDele
 
 final class SquirrelInputController {
   let rimeAPI = FixtureAPI()
+  var zimeAPI: FixtureAPI? { rimeAPI }
   let candidateTranslator = FixtureTranslator()
   let session = 1
   var activeClient: NSObject? = .init()

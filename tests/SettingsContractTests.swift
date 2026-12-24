@@ -331,12 +331,13 @@ struct SettingsContractTests {
     let attemptedAt = Date(timeIntervalSince1970: 12_345)
     defaults.set(true, forKey: cloudSyncEnabledKey)
     defaults.set(Data("legacy-bookmark".utf8), forKey: legacyCloudSyncFolderBookmarkKey)
-    guard LinnetSettingsContract.setCloudSyncLastAttempt(attemptedAt, startingAt: settings),
-      LinnetSettingsContract.cloudSyncLastAttempt(startingAt: host) == attemptedAt,
+    defaults.set(attemptedAt, forKey: cloudSyncLastAttemptKey)
+    guard LinnetSettingsContract.setBackupRetentionPolicy(.keepLatest30, startingAt: settings),
+      defaults.object(forKey: cloudSyncLastAttemptKey) as? Date == attemptedAt,
       defaults.bool(forKey: cloudSyncEnabledKey),
       defaults.data(forKey: legacyCloudSyncFolderBookmarkKey) == Data("legacy-bookmark".utf8)
     else {
-      fail("reading/writing legacy diagnostics changed unrelated retired sync preferences")
+      fail("backup preferences altered retired synchronization data")
     }
   }
 

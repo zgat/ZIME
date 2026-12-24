@@ -2706,7 +2706,7 @@ void ExpectZIMELiteralMixedContract(RimeApi_stdbool* api) {
       remainder.front().end != 8 || !api->process_key(partial, '1', 0) || TakeCommit(api, partial) != "你好我v")
     Fail("mixed fallback after a confirmed prefix used the wrong range");
   Enter(api, partial, "wov");
-  if (!api->select_candidate_with_text(partial, 0, "translation fixture") ||
+  if (!zime_api_v1(api)->select_candidate_with_text(partial, 0, "translation fixture") ||
       TakeCommit(api, partial) != "translation fixture" || (api->get_input(partial) && *api->get_input(partial)))
     Fail("explicit translation selection left or duplicated the literal suffix");
   api->destroy_session(partial);
@@ -2838,7 +2838,7 @@ void ExpectNineCandidateSelectKeys(RimeApi_stdbool* api,
       std::string(api->get_input(session)) != raw_before_zero + "0")
     Fail(std::string(schema_id) + " split an alphanumeric token at zero");
   ExpectNoCommit(api, session, "zero must extend mixed input without selecting a candidate");
-  if (!api->commit_raw_input(session) || TakeCommit(api, session) != raw_before_zero + "0")
+  if (!zime_api_v1(api)->commit_raw_input(session) || TakeCommit(api, session) != raw_before_zero + "0")
     Fail(std::string(schema_id) + " changed a mixed token during raw submission");
   api->destroy_session(session);
 
@@ -3538,7 +3538,7 @@ RimeSessionId CreateExplicitChinesePrefixFixture(RimeApi_stdbool* api,
   }
   const auto index = static_cast<size_t>(prefix - origins.begin());
   const bool selected = translate
-      ? api->select_candidate_with_text(session, index, "next week")
+      ? zime_api_v1(api)->select_candidate_with_text(session, index, "next week")
       : api->select_candidate(session, index);
   if (!selected) {
     Fail(reason + " could not explicitly confirm its Chinese prefix");
@@ -4071,7 +4071,7 @@ void ExpectDirectShiftSmartEnglish(RimeApi_stdbool* api) {
 
   // InputMethodKit can deactivate while a modifier is held and deliver its
   // release to another input source. Composition abort is the active-epoch
-  // boundary that must cancel ascii_composer's private tap gesture state.
+  // boundary that must cancel the schema switcher's private tap gesture state.
   const RimeSessionId aborted_gesture =
       CreateSchemaSession(api, "linnet_zh_pinyin");
   api->process_key(aborted_gesture, XK_Shift_L, kShiftMask);
@@ -4086,7 +4086,7 @@ void ExpectDirectShiftSmartEnglish(RimeApi_stdbool* api) {
       CreateSchemaSession(api, "linnet_zh_pinyin");
   Enter(api, committed_gesture, "shuru");
   api->process_key(committed_gesture, XK_Shift_L, kShiftMask);
-  if (!api->commit_raw_input(committed_gesture) ||
+  if (!zime_api_v1(api)->commit_raw_input(committed_gesture) ||
       TakeCommit(api, committed_gesture,
                  "held-Shift lifecycle raw exit") != "shuru") {
     Fail("held-Shift lifecycle exit did not preserve pending raw letters");
@@ -4914,15 +4914,15 @@ void ExpectPassivePredictionExitContract(RimeApi_stdbool* api) {
 
 void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
                                     bool switcher_fixture = false) {
-  if (!RIME_API_AVAILABLE(api, commit_raw_input)) {
+  if (!zime_api_v1(api)) {
     Fail("librime does not expose the lifecycle raw-input exit owner");
   }
-  if (api->commit_raw_input(0)) {
+  if (zime_api_v1(api)->commit_raw_input(0)) {
     Fail("lifecycle raw-input exit accepted an invalid session");
   }
 
   const RimeSessionId idle = CreateSchemaSession(api, "linnet_zh_pinyin");
-  if (api->commit_raw_input(idle)) {
+  if (zime_api_v1(api)->commit_raw_input(idle)) {
     Fail("idle lifecycle exit reported unread commit text");
   }
   ExpectNoCommit(api, idle, "idle lifecycle exit");
@@ -4936,7 +4936,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
   if (!pending_pinyin || !pending_pinyin->HasPendingClientState()) {
     Fail("stale cleanup did not recognize pending full-pinyin input");
   }
-  if (!api->commit_raw_input(pinyin) ||
+  if (!zime_api_v1(api)->commit_raw_input(pinyin) ||
       TakeCommit(api, pinyin, "full-pinyin lifecycle exit") != "shuru") {
     Fail("lifecycle exit selected or changed pending full-pinyin letters");
   }
@@ -4950,7 +4950,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
   const RimeSessionId dumb = CreateSchemaSession(api, "linnet_zh_pinyin");
   Enter(api, dumb, "shuru");
   api->set_option(dumb, "dumb", true);
-  const bool dumb_committed = api->commit_raw_input(dumb);
+  const bool dumb_committed = zime_api_v1(api)->commit_raw_input(dumb);
   const std::string dumb_text = TakeOptionalCommit(api, dumb);
   if (!dumb_committed || dumb_text != "shuru") {
     Fail("lifecycle raw-input exit obeyed dumb commit suppression: got '" +
@@ -4969,7 +4969,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
   if (!api->highlight_candidate(english, completion)) {
     Fail("Smart English lifecycle fixture could not focus its completion");
   }
-  if (!api->commit_raw_input(english) ||
+  if (!zime_api_v1(api)->commit_raw_input(english) ||
       TakeCommit(api, english, "Smart English lifecycle exit") != "worl") {
     Fail("lifecycle exit accepted a focused Smart English completion");
   }
@@ -4979,7 +4979,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
 
   const RimeSessionId apostrophe = CreateSchemaSession(api, "linnet_en");
   Enter(api, apostrophe, "don't");
-  if (!api->commit_raw_input(apostrophe) ||
+  if (!zime_api_v1(api)->commit_raw_input(apostrophe) ||
       TakeCommit(api, apostrophe, "apostrophe lifecycle exit") != "don't") {
     Fail("lifecycle exit changed an apostrophe-bearing English word");
   }
@@ -4989,7 +4989,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
   const RimeSessionId edited = CreateSchemaSession(api, "linnet_en");
   Enter(api, edited, "worl");
   api->set_caret_pos(edited, 2);
-  const bool edited_committed = api->commit_raw_input(edited);
+  const bool edited_committed = zime_api_v1(api)->commit_raw_input(edited);
   const std::string edited_text =
       TakeCommit(api, edited, "edited-caret lifecycle exit");
   if (!edited_committed || edited_text != "worl") {
@@ -5007,7 +5007,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
   }
   const char* inserted_input = api->get_input(inserted);
   if (!inserted_input || std::string(inserted_input) != "woxrl" ||
-      !api->commit_raw_input(inserted) ||
+      !zime_api_v1(api)->commit_raw_input(inserted) ||
       TakeCommit(api, inserted, "middle-insert lifecycle exit") != "woxrl") {
     Fail("lifecycle exit lost a middle raw insertion");
   }
@@ -5021,7 +5021,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
   }
   const char* deleted_input = api->get_input(deleted);
   if (!deleted_input || std::string(deleted_input) != "wol" ||
-      !api->commit_raw_input(deleted) ||
+      !zime_api_v1(api)->commit_raw_input(deleted) ||
       TakeCommit(api, deleted, "middle-delete lifecycle exit") != "wol") {
     Fail("lifecycle exit lost a middle raw deletion");
   }
@@ -5029,7 +5029,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
 
   const RimeSessionId partial =
       CreateExplicitChinesePrefixFixture(api, "lifecycle partial fixture");
-  if (!api->commit_raw_input(partial) ||
+  if (!zime_api_v1(api)->commit_raw_input(partial) ||
       TakeCommit(api, partial, "partial-confirmed lifecycle exit") !=
           "下周ii") {
     Fail("lifecycle exit lost the selected Chinese prefix or raw tail");
@@ -5047,7 +5047,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
   }
   const char* edited_tail_input = api->get_input(edited_tail);
   if (!edited_tail_input || std::string(edited_tail_input) != "xwvbixi" ||
-      !api->commit_raw_input(edited_tail) ||
+      !zime_api_v1(api)->commit_raw_input(edited_tail) ||
       TakeCommit(api, edited_tail, "edited raw-tail lifecycle exit") !=
           "下周ixi") {
     Fail("lifecycle exit lost a valid Chinese prefix after raw-tail editing");
@@ -5063,7 +5063,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
   const char* edited_prefix_input = api->get_input(edited_prefix);
   if (!edited_prefix_input ||
       std::string(edited_prefix_input) != "xwxvbii" ||
-      !api->commit_raw_input(edited_prefix) ||
+      !zime_api_v1(api)->commit_raw_input(edited_prefix) ||
       TakeCommit(api, edited_prefix, "edited selected-prefix lifecycle exit") !=
           "xwxvbii") {
     Fail("lifecycle exit retained an invalidated Chinese prefix after editing");
@@ -5078,7 +5078,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
         Candidates(api, switcher).empty()) {
       Fail("lifecycle fixture could not activate the schema switcher");
     }
-    if (!api->commit_raw_input(switcher) ||
+    if (!zime_api_v1(api)->commit_raw_input(switcher) ||
         TakeCommit(api, switcher, "switcher lifecycle exit") != "shuru") {
       Fail("lifecycle exit lost root input behind the active switcher");
     }
@@ -5093,7 +5093,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
     if (!idle_switcher || idle_switcher->HasPendingClientState()) {
       Fail("zero-input schema switcher blocked stale-session cleanup");
     }
-    if (api->commit_raw_input(switcher)) {
+    if (zime_api_v1(api)->commit_raw_input(switcher)) {
       Fail("idle schema switcher produced lifecycle commit text");
     }
     ExpectNoCommit(api, switcher, "idle switcher lifecycle exit");
@@ -5128,7 +5128,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
     const auto pending_switcher =
         rime::Service::instance().GetSession(partial_switcher);
     if (!pending_switcher || !pending_switcher->HasPendingClientState() ||
-        !api->commit_raw_input(partial_switcher) ||
+        !zime_api_v1(api)->commit_raw_input(partial_switcher) ||
         TakeCommit(api, partial_switcher,
                    "highlighted partial-switcher lifecycle exit") !=
             "下周ii") {
@@ -5147,7 +5147,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
   if (!api->process_key(prediction, XK_Right, 0)) {
     Fail("lifecycle prediction fixture could not focus a candidate");
   }
-  if (api->commit_raw_input(prediction)) {
+  if (zime_api_v1(api)->commit_raw_input(prediction)) {
     Fail("lifecycle exit committed a zero-input prediction");
   }
   ExpectPassivePredictionExit(api, prediction,
@@ -5156,7 +5156,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
 
   const RimeSessionId unfocused_prediction =
       CreatePassivePrediction(api, "unfocused lifecycle prediction");
-  if (api->commit_raw_input(unfocused_prediction)) {
+  if (zime_api_v1(api)->commit_raw_input(unfocused_prediction)) {
     Fail("lifecycle exit committed an unfocused zero-input prediction");
   }
   ExpectPassivePredictionExit(api, unfocused_prediction,
@@ -5170,7 +5170,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
     Fail("queued lifecycle fixture could not select its committed word");
   }
   ExpectPredictionMenu(api, queued, "queued lifecycle commit");
-  if (api->commit_raw_input(queued)) {
+  if (zime_api_v1(api)->commit_raw_input(queued)) {
     Fail("queued commit was misclassified as a new raw lifecycle commit");
   }
   const auto unread_queue = rime::Service::instance().GetSession(queued);
@@ -5192,7 +5192,7 @@ void ExpectLifecycleRawExitContract(RimeApi_stdbool* api,
       NormalizedCandidateIndex(api, queued_with_raw, "I");
   if (!api->select_candidate(queued_with_raw, queued_with_raw_index) ||
       !api->process_key(queued_with_raw, 'a', 0) ||
-      !api->commit_raw_input(queued_with_raw)) {
+      !zime_api_v1(api)->commit_raw_input(queued_with_raw)) {
     Fail("queued lifecycle fixture could not add new raw input");
   }
   if (TakeCommit(api, queued_with_raw,
@@ -7432,609 +7432,111 @@ void ExpectFormalProfileKeyMatrix(RimeApi_stdbool* api) {
   }
 }
 
-class SyncFaultDb : public rime::UserDbWrapper<rime::LevelDb> {
- public:
-  SyncFaultDb(const rime::path& directory, const std::string& name)
-      : UserDbWrapper(directory / (name + ".userdb"), name) {}
-  int writes_until_throw = 0;
-  bool Update(const std::string& key, const std::string& value) override {
-    if (writes_until_throw > 0 && --writes_until_throw == 0)
-      throw std::runtime_error("injected sync write exception");
-    return rime::LevelDb::Update(key, value);
-  }
-};
+// The extension has its own version and size. Exercise the failure paths with
+// a synthetic module so a mismatched host never calls an upstream API slot.
+void ExpectZimeExtension(RimeApi_stdbool* api) {
+  const auto* ext = zime_api_v1(api);
+  if (!ext || !RIME_API_AVAILABLE(api, get_candidate_preview) ||
+      !RIME_API_AVAILABLE(api, free_candidate_preview) ||
+      !RIME_API_AVAILABLE(api, set_log_handler))
+    Fail("missing ZIME extension or native 1.19 API");
+  static ZimeApiV1 candidate;
+  static RimeModule module;
+  RIME_STRUCT_INIT(RimeModule, module);
+  module.get_api = [] { return &candidate.base; };
+  auto fake = *api;
+  fake.find_module = [](const char*) { return &module; };
+  candidate = *ext;
+  if (zime_api_v1(&fake) != &candidate) Fail("valid extension rejected");
+  candidate.base.data_size--;
+  if (zime_api_v1(&fake)) Fail("short extension accepted");
+  candidate = *ext;
+  candidate.abi_version++;
+  if (zime_api_v1(&fake)) Fail("unknown extension accepted");
+  candidate = *ext;
+  candidate.commit_raw_input = nullptr;
+  if (zime_api_v1(&fake)) Fail("incomplete extension accepted");
+  fake.find_module = nullptr;
+  if (zime_api_v1(&fake) || zime_api_v1(nullptr)) Fail("missing module accepted");
+}
 
-class SyncFaultDbFactory : public rime::Db::Component {
- public:
-  rime::Db* Create(const std::string& name) override {
-    return new SyncFaultDb(rime::Service::instance().deployer().user_data_dir, name);
-  }
-};
+rime::an<rime::Db> TestDatabase(const std::string& type, const std::string& name) {
+  auto* factory = rime::Db::Require(type);
+  if (!factory) Fail("missing database factory " + type);
+  rime::an<rime::Db> db(factory->Create(name));
+  if (!db || !db->Open()) Fail("cannot create isolated userdb " + name);
+  return db;
+}
 
-void ExpectLiveUserDataSync(RimeApi_stdbool* api) {
-  static_assert(offsetof(RimeApi_stdbool, sync_user_data_step) >
-                offsetof(RimeApi_stdbool, commit_raw_input), "Rime API additions must be append-only");
-  if (api->start_maintenance(false)) api->join_maintenance_thread();
-  const auto chinese = CreateSchemaSession(api, "linnet_zh_pinyin");
-  const auto english = CreateSchemaSession(api, "linnet_en");
-  auto* component = dynamic_cast<rime::UserDictionaryComponent*>(
-      rime::UserDictionary::Require("user_dictionary"));
-  if (!component) Fail("user dictionary component unavailable");
-  const auto database = component->FindDb("linnet_zh");
-  auto* transaction = dynamic_cast<rime::Transactional*>(database.get());
-  if (!transaction) Fail("the live dictionary is not transactional");
-  // A cooperative merge must agree with one uninterrupted upstream merger
-  // even when pre-existing, equally weighted rows span several work slices.
-  // The reference uses the real implementation, not a copied decay formula.
-  constexpr size_t existing_rows = 129;
-  const std::string local_value = "c=7 d=5 t=10";
-  const std::string remote_value = "c=7 d=1 t=1000";
-  std::vector<std::pair<std::string, std::string>> expected_existing;
-  std::vector<std::string> recovery_failures;
-  using SyncRows = std::map<std::string, std::string>;
-  auto read_rows = [](rime::Db* db) {
-    SyncRows rows;
-    for (const char* prefix : {"tong bu bi dui \t", "yun tong bu ce shi \t"}) {
-      const auto query = db->Query(prefix);
-      if (!query) Fail("cannot query the isolated learning rows");
-      std::string key, value;
-      while (query->GetNextRecord(&key, &value)) rows.emplace(key, value);
+void ExpectLegacyJournal(const std::string& type) {
+  const std::string first = "a \t甲", second = "b \t乙", third = "c \t丙";
+  const std::string header = "\x02", prefix = "\x02/";
+  for (const std::string phase : {"staging", "active", "partial", "invalid", "bad-record"}) {
+    auto db = TestDatabase(type, "upgrade_" + type + "_" + phase);
+    const std::string cursor = phase == "partial" ? first + '\0' : first;
+    const auto journal = phase == "staging" ? "staging 7 \"\"" :
+        phase == "invalid" ? "active 7 broken" : "active 7 4 \"" + cursor + "\"";
+    if (!db->MetaUpdate("/tick", phase == "staging" ? "4" : "7") ||
+        !db->Update(first, "c=2 d=1 t=4") || !db->Update(second, "c=-8 d=1 t=4") ||
+        !db->Update(header, journal) || !db->Update(prefix + first, "c=5 d=2 t=7") ||
+        !db->Update(prefix + second, "c=3 d=2 t=7") ||
+        !db->Update(prefix + third, phase == "bad-record" ? "broken" : "c=1 d=1 t=7") ||
+        !db->Close() || db->OpenReadOnly())
+      Fail("journal staging failed or read-only exposed a partial dictionary");
+    if (phase == "invalid" || phase == "bad-record") {
+      if (db->Open() || db->loaded() || !db->disabled() || !db->Exists())
+        Fail("malformed legacy merge should block recovery without resetting the database");
+      // Opening the same path in a new instance must still see the bad record.
+      std::unique_ptr<rime::Db> retry(rime::Db::Require(type)->Create(db->name()));
+      if (retry->Open() || !retry->disabled()) Fail("invalid journal was discarded");
+      continue;
     }
-    return rows;
-  };
-  auto record_failure = [&](const std::string& message) {
-    recovery_failures.push_back(message);
-    std::cerr << "live-sync regression: " << message << '\n';
-  };
-  auto expect_view = [&](const std::string& label, rime::Db* db,
-                         const SyncRows& expected, const std::string& expected_tick) {
-    size_t mismatches = 0;
-    std::string value, clock;
-    for (const auto& [key, wanted] : expected)
-      if (!db->Fetch(key, &value) || value != wanted) ++mismatches;
-    const auto queried = read_rows(db);
-    db->MetaFetch("/tick", &clock);
-    if (mismatches || queried != expected || clock != expected_tick)
-      record_failure(label + ": Fetch mismatches=" + std::to_string(mismatches) +
-          "/" + std::to_string(expected.size()) + ", Query rows=" +
-          std::to_string(queried.size()) + ", Query equals oracle=" +
-          (queried == expected ? "true" : "false") + ", tick=" + clock +
-          ", expected tick=" + expected_tick);
-  };
-  auto existing_key = [](size_t index) {
-    return "tong bu bi dui \t同步对照" + std::to_string(1000 + index) + "\"\\尾";
-  };
-  auto remote_key = [](size_t index) {
-    return "yun tong bu ce shi \t云同步测试" + std::to_string(index);
-  };
-  SyncRows expected_visible;
-  auto* db_factory = rime::Db::Require("userdb");
-  if (!db_factory) Fail("upstream user database factory unavailable");
-  // Settings owns writable LevelDB mirrors for custom words and Text Expander,
-  // while the Host loads the same names through Rime's read-only stabledb.
-  // The learning synchronizer must classify by the loaded database type, not
-  // by the unrelated mirror directory's .userdb suffix.
-  const std::string stable_collision_name = "linnet_sync_stable_collision";
-  std::unique_ptr<rime::Db> stable_collision_shadow(
-      db_factory->Create(stable_collision_name));
-  if (!stable_collision_shadow || stable_collision_shadow->Exists() ||
-      !stable_collision_shadow->Open() ||
-      !stable_collision_shadow->Update("auxiliary \tshadow", "c=1 d=1 t=1") ||
-      !stable_collision_shadow->Close())
-    Fail("cannot seed the non-learning .userdb collision");
-  {
-    std::ofstream stable_file(
-        rime::Service::instance().deployer().user_data_dir /
-        (stable_collision_name + ".txt"));
-    stable_file << "# Rime table\n# coding: utf-8\n"
-                   "#@/db_name\t" << stable_collision_name << ".txt\n"
-                   "#@/db_type\ttabledb\n#\n"
-                   "Auxiliary\tauxiliary\n";
-    if (!stable_file) Fail("cannot seed the stabledb side of the collision");
-  }
-  std::unique_ptr<rime::UserDictionary> stable_collision(
-      component->Create(stable_collision_name, "stabledb"));
-  if (!stable_collision) Fail("cannot create the non-learning stabledb collision");
-  // StableDb is read-only and has no learning tick, so UserDictionary::Load()
-  // returns false after successfully opening it. The loaded database is the
-  // exact Host state that must be classified as non-learning.
-  stable_collision->Load();
-  if (!stable_collision->loaded())
-    Fail("cannot load the non-learning stabledb collision");
-  {
-    std::unique_ptr<rime::Db> reference(db_factory->Create("linnet-sync-merge-oracle"));
-    if (!reference || reference->Exists() || !reference->Open())
-      Fail("cannot create an isolated upstream merge oracle");
-    if (!database->MetaUpdate("/tick", "10") || !reference->MetaUpdate("/tick", "10"))
-      Fail("cannot seed the independent local clocks");
-    for (size_t index = 0; index < existing_rows; ++index) {
-      const auto key = existing_key(index);
-      if (!database->Update(key, local_value) || !reference->Update(key, local_value))
-        Fail("cannot seed equal pre-existing local learning");
-    }
-    {
-      rime::UserDbMerger oracle(reference.get());
-      if (!oracle.MetaPut("/tick", "1000")) Fail("cannot seed the remote oracle clock");
-      for (size_t index = 0; index < existing_rows; ++index)
-        if (!oracle.Put(existing_key(index), remote_value)) Fail("upstream merge oracle failed");
-      for (size_t index = 0; index < 4096; ++index)
-        if (!oracle.Put(remote_key(index), remote_value)) Fail("upstream new-row oracle failed");
-      if (!oracle.CloseMerge()) Fail("upstream merge oracle did not finish");
-    }
-    for (size_t index = 0; index < existing_rows; ++index) {
-      const auto key = existing_key(index);
-      std::string expected;
-      if (!reference->Fetch(key, &expected)) Fail("upstream oracle lost an existing row");
-      expected_existing.emplace_back(key, expected);
-    }
-    expected_visible = read_rows(reference.get());
-    if (!reference->Close() || !reference->Remove())
-      Fail("cannot remove the fixture-owned oracle before cloud discovery");
-  }
-  const auto directory = rime::Service::instance().deployer().user_data_dir / "online-sync";
-  const auto peer = directory / "other-device";
-  std::filesystem::create_directories(peer);
-  const auto remote = peer / "linnet_zh.userdb.txt";
-  {
-    std::ofstream output(remote);
-    output << "# Rime user dictionary\n#@/db_name\tlinnet_zh\n"
-              "#@/db_type\tuserdb\n#@/user_id\tother-device\n#@/tick\t1000\n";
-    for (size_t index = 0; index < existing_rows; ++index)
-      output << existing_key(index) << '\t' << remote_value << '\n';
-    for (int index = 0; index < 4096; ++index)
-      output << remote_key(index) << '\t' << remote_value << '\n';
-  }
-  const std::string sync_directory = directory.string();
-  size_t samples = 0;
-  std::vector<LatencySample> step_latency;
-  std::vector<LatencySample> key_latency;
-  std::vector<LatencySample> typing_latency;
-  bool activation_checked = false;
-  auto step = [&] {
-    const auto before = std::chrono::steady_clock::now();
-    const int result = api->sync_user_data_step(sync_directory.c_str());
-    step_latency.push_back(std::chrono::duration_cast<Nanoseconds>(
-        std::chrono::steady_clock::now() - before).count());
-    if (!api->find_session(chinese) || !api->find_session(english) ||
-        api->is_maintenance_mode())
-      Fail("learning sync destroyed live input sessions or entered maintenance");
-    if (std::string(api->get_input(chinese)) != "niha" ||
-        std::string(api->get_input(english)) != "workin")
-      Fail("learning sync changed a live composition");
-    std::string clock;
-    if (!activation_checked && database->MetaFetch("/tick", &clock) && clock == "1000") {
-      activation_checked = true;
-      expect_view("first activation", database.get(), expected_visible, "1000");
-    }
-    return result;
-  };
-  auto tick = [&] {
-    // Measure every physical key, not only the final pair after the sync step.
-    for (const auto& [session, letters] : {
-        std::make_pair(chinese, "niha"), std::make_pair(english, "workin")}) {
-      if (const char* active = api->get_input(session); active && *active)
-        api->clear_composition(session);
-      for (const char* letter = letters; *letter; ++letter)
-        typing_latency.push_back(MeasureKey(api, session, *letter));
-    }
-    const int result = step();
-    const auto key_start = std::chrono::steady_clock::now();
-    api->process_key(chinese, 'o', 0);
-    api->process_key(english, 'g', 0);
-    key_latency.push_back(std::chrono::duration_cast<Nanoseconds>(
-        std::chrono::steady_clock::now() - key_start).count());
-    CandidateIndex(api, chinese, "你好");
-    NormalizedCandidateIndex(api, english, "working");
-    ++samples;
-    return result;
-  };
-  auto finish = [&](std::optional<int> expected_result = 0) {
-    const auto started = std::chrono::steady_clock::now();
-    const auto initial_samples = samples;
-    const auto deadline = started + std::chrono::seconds(20);
-    int result;
-    do {
-      result = tick();
-      if (result != 1) break;
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    } while (std::chrono::steady_clock::now() < deadline);
-    if (expected_result && result != *expected_result) {
-      std::string state, clock;
-      database->Fetch("\x02", &state);
-      database->MetaFetch("/tick", &clock);
-      size_t pending = 0;
-      auto records = database->Query("\x02/");
-      std::string key, value;
-      while (records && records->GetNextRecord(&key, &value)) ++pending;
-      std::cerr << "sync timeout state=" << state << " pending=" << pending
-                << " tick=" << clock << " transaction=" << transaction->in_transaction()
-                << " samples=" << samples - initial_samples
-                << " step_p99_ns=" << NearestRank(&step_latency, 99)
-                << " step_max_ns=" << step_latency.back()
-                << " two_keys_p99_ns=" << NearestRank(&key_latency, 99) << '\n';
-      Fail("online learning sync returned " + std::to_string(result) +
-           ", expected " + std::to_string(*expected_result));
-    }
-    std::cout << "live-sync cycle: result=" << result
-              << " samples=" << samples - initial_samples << " elapsed_ms="
-              << std::chrono::duration_cast<std::chrono::milliseconds>(
-                     std::chrono::steady_clock::now() - started).count() << std::endl;
-    return result;
-  };
-  // Pending reversible learning must not be committed, aborted or mixed into.
-  // Prepare input first: normal input handling may finish an earlier learning
-  // transaction independently of sync. No synthetic composition reset belongs
-  // inside this undo boundary; concurrent typing is exercised by tick below.
-  Enter(api, chinese, "niha");
-  Enter(api, english, "workin");
-  if (!transaction->BeginTransaction()) Fail("cannot create pending learning");
-  database->Update("yun tong bu \t未提交", "c=1 d=1 t=2");
-  for (int index = 0; index < 30; ++index) {
-    if (step() != 1) Fail("sync completed across a pending learning transaction");
-    if (!transaction->in_transaction())
-      Fail("pending learning ended inside the sync step");
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-  }
-  if (!transaction->in_transaction() || !transaction->AbortTransaction())
-    Fail("sync consumed the user's reversible learning transaction");
-  std::string value;
-  if (database->Fetch("yun tong bu \t未提交", &value))
-    Fail("aborted local learning became durable during sync");
-  finish();
-  if (std::filesystem::exists(
-          directory / rime::Service::instance().deployer().user_id /
-          (stable_collision_name + ".userdb.txt")))
-    Fail("learning sync published a non-learning stabledb mirror");
-  stable_collision.reset();
-  if (!stable_collision_shadow->Remove())
-    Fail("cannot remove the non-learning .userdb collision");
-  std::filesystem::remove(
-      rime::Service::instance().deployer().user_data_dir /
-      (stable_collision_name + ".txt"));
-  if (!activation_checked) record_failure("the initial merge never published tick 1000");
-  size_t differing_rows = 0;
-  std::string first_difference;
-  for (const auto& [key, expected] : expected_existing) {
-    if (!database->Fetch(key, &value)) Fail("online sync lost pre-existing local learning");
-    if (value != expected) {
-      ++differing_rows;
-      if (first_difference.empty())
-        first_difference = key + ": expected " + expected + "; actual " + value;
+    for (int pass = 0; pass != 2; ++pass) {
+      std::string value, tick;
+      if (!db->Open() || db->Fetch(header, &value) || db->Fetch(prefix + first, &value) ||
+          db->Fetch(prefix + second, &value) || db->Fetch(prefix + third, &value) ||
+          !db->MetaFetch("/tick", &tick) || tick != (phase == "staging" ? "4" : "7") ||
+          !db->Fetch(first, &value) || value != (phase == "active" ? "c=5 d=2 t=7" : "c=2 d=1 t=4") ||
+          !db->Fetch(second, &value) || value != (phase == "staging" ? "c=-8 d=1 t=4" : "c=-8 d=2 t=7") ||
+          db->Fetch(third, &value) != (phase != "staging") ||
+          (phase != "staging" && value != "c=1 d=1 t=7") || !db->Close())
+        Fail("lossy or non-idempotent legacy merge: " + type + "/" + phase);
     }
   }
-  if (differing_rows != 0)
-    Fail("cooperative sync differs from one upstream merge for " +
-         std::to_string(differing_rows) + "/" + std::to_string(existing_rows) +
-         " pre-existing rows (local tick 10, remote tick 1000): " + first_difference);
-  if (!database->Fetch("yun tong bu ce shi \t云同步测试4095", &value) ||
-      rime::UserDbValue(value).commits != 7)
-    Fail("online sync did not import the last upstream-format row");
-  std::string clock;
-  database->MetaFetch("/tick", &clock);
-  const auto imported_tick = std::stoull(clock);
-  {
-    std::unique_ptr<rime::UserDictionary> learning(component->Create("linnet_zh", "userdb"));
-    if (!learning->Load() || !learning->NewTransaction()) Fail("learning unavailable after sync");
-    rime::DictEntry entry;
-    entry.text = "同步后学习";
-    entry.custom_code = "tong bu hou xue xi ";
-    learning->UpdateEntry(entry, 1);
-    entry.text = "第二次学习";
-    learning->UpdateEntry(entry, 1);
-    if (!learning->CommitPendingTransaction()) Fail("cannot persist post-sync learning");
-  }
-  database->MetaFetch("/tick", &clock);
-  if (std::stoull(clock) != imported_tick + 2)
-    Fail("sync clock overwrote transaction-local learning increments");
-  finish();
-  const auto published = directory / rime::Service::instance().deployer().user_id /
-                         "linnet_zh.userdb.txt";
-  const auto written_at = std::filesystem::last_write_time(published);
-  std::ifstream before_stream(published);
-  const std::string before_contents((std::istreambuf_iterator<char>(before_stream)), {});
-  finish();
-  if (std::filesystem::last_write_time(published) != written_at) {
-    std::ifstream after_stream(published);
-    const std::string after_contents((std::istreambuf_iterator<char>(after_stream)), {});
-    const auto mismatch = std::mismatch(before_contents.begin(), before_contents.end(),
-                                        after_contents.begin(), after_contents.end());
-    const auto offset = std::distance(before_contents.begin(), mismatch.first);
-    std::cerr << "snapshot difference at " << offset << ": before="
-              << before_contents.substr(offset, 180) << " after="
-              << after_contents.substr(std::min<size_t>(offset, after_contents.size()), 180) << '\n';
-    Fail("unchanged learning rewrote the cloud snapshot");
-  }
-  // Cold dictionaries cannot trigger a full open/close on an input callback.
-  const std::string cold_name = "linnet_sync_cold";
-  std::unique_ptr<rime::Db> cold(db_factory->Create(cold_name));
-  if (!cold->Open()) Fail("cannot seed the isolated cold dictionary");
-  for (int index = 0; index < 512; ++index)
-    cold->Update("leng ci ku \t冷词库" + std::to_string(index), "c=2 d=1 t=2");
-  cold->Close();
-  auto cold_files = [&] {
-    std::map<std::string, std::pair<uintmax_t, std::filesystem::file_time_type>> files;
-    for (const auto& entry : std::filesystem::directory_iterator(cold->file_path()))
-      files.emplace(entry.path().filename().string(),
-                    std::make_pair(entry.file_size(), entry.last_write_time()));
-    return files;
-  };
-  const auto cold_before = cold_files();
-  finish(2);
-  if (component->FindDb(cold_name) || cold_files() != cold_before)
-    Fail("online sync opened or rewrote an inactive dictionary");
-  {
-    std::unique_ptr<rime::UserDictionary> active(component->Create(cold_name, "userdb"));
-    if (!active->Load()) Fail("cannot naturally activate the deferred dictionary");
-    finish();
-    if (!std::filesystem::exists(published.parent_path() / (cold_name + ".userdb.txt")))
-      Fail("naturally activated learning was not included in the next sync");
-  }
-  if (!cold->Remove()) Fail("cannot remove the fixture-owned cold dictionary");
+}
 
-  // An exception after one successful write must abort exactly that sync batch.
-  const std::string fault_name = "linnet_sync_fault";
-  rime::Registry::instance().Register(fault_name, new SyncFaultDbFactory);
-  const auto fault_remote = peer / (fault_name + ".userdb.txt");
-  {
-    std::unique_ptr<rime::UserDictionary> learning(component->Create(fault_name, fault_name));
-    if (!learning->Load()) Fail("cannot create the fault-injection dictionary");
-    auto fault = std::dynamic_pointer_cast<SyncFaultDb>(component->FindDb(fault_name));
-    {
-      std::ofstream output(fault_remote);
-      output << "#@/db_name\t" << fault_name << "\n#@/db_type\tuserdb\n#@/tick\t10\n"
-                "ce shi \t异常前\tc=2 d=1 t=10\nce shi \t异常时\tc=2 d=1 t=10\n";
-    }
-    fault->writes_until_throw = 2;
-    finish(-1);
-    if (fault->in_transaction() || fault->Fetch("ce shi \t异常前", &value))
-      Fail("failed sync left a transaction or partial durable learning");
-    rime::DictEntry entry;
-    entry.text = "正常学习"; entry.custom_code = "zheng chang xue xi ";
-    if (!learning->NewTransaction() || !learning->UpdateEntry(entry, 1) ||
-        !learning->CommitPendingTransaction() || fault->Fetch("ce shi \t异常前", &value))
-      Fail("subsequent learning committed an aborted sync batch");
-  }
-  rime::Registry::instance().Unregister(fault_name);
-  std::filesystem::remove(fault_remote);
-  std::unique_ptr<rime::Db> fault_cleanup(db_factory->Create(fault_name));
-  if (!fault_cleanup->Remove()) Fail("cannot remove the fixture-owned fault dictionary");
+std::string SharedLearningTrace(const std::string& type) {
+  auto db = TestDatabase(type, "sessions_" + type);
+  rime::UserDictionary a(db->name(), db), b(db->name(), db);
+  rime::DictEntry entry;
+  entry.custom_code = "test ";
+  entry.text = "词";
+  const std::string key = "test \t词";
+  std::string value, tick;
+  if (!a.Load() || !b.Load() || db->Fetch(key, &value) ||
+      !a.NewTransaction() || !a.UpdateEntry(entry, 1) || !db->Fetch(key, &value) ||
+      !b.NewTransaction() || !b.UpdateEntry(entry, 2) ||
+      a.RevertRecentTransaction() || a.CommitPendingTransaction() ||
+      !db->Fetch(key, &value) || rime::UserDbValue(value).commits != 3 ||
+      !b.RevertRecentTransaction() || !db->Fetch(key, &value) ||
+      rime::UserDbValue(value).commits != 1 || !b.UpdateEntry(entry, 1) ||
+      !a.NewTransaction() || !a.UpdateEntry(entry, 1) || !a.CommitPendingTransaction() ||
+      !db->MetaFetch("/tick", &tick) || tick != "3" || !db->Fetch(key, &value) ||
+      rime::UserDbValue(value).commits != 3 || rime::UserDbValue(value).tick != 3)
+    Fail("cross-session transaction ownership or rollback failed: " + type);
+  const auto snapshot = db->file_path().parent_path() / (db->name() + ".userdb.txt");
+  const auto expected = value;
+  if (!db->Backup(snapshot) || !db->Erase(key) || db->Fetch(key, &value) ||
+      !db->Restore(snapshot) || !a.Reload() || !db->Fetch(key, &value) || value != expected ||
+      !db->Close() || !db->Open() || !db->Fetch(key, &value) || value != expected)
+    Fail("snapshot restore, cache invalidation or reopen failed: " + type);
+  return value;
+}
 
-  enum class IncomingChange { missing, replaced, earlierPeer, unchanged };
-  enum class LocalEdit { none, learn, erase, undo };
-  struct RecoveryCase {
-    const char* label;
-    bool reopen;
-    IncomingChange incoming;
-    LocalEdit edit;
-    bool staging = false;
-  };
-  const auto oracle_directory = directory / "one-shot-reference";
-  std::filesystem::create_directories(oracle_directory);
-  for (const auto& item : {
-      RecoveryCase{"staging_missing", false, IncomingChange::missing, LocalEdit::none, true},
-      RecoveryCase{"staging_reopen_replaced", true, IncomingChange::replaced, LocalEdit::none, true},
-      RecoveryCase{"resume_missing", false, IncomingChange::missing, LocalEdit::none},
-      RecoveryCase{"reopen_missing", true, IncomingChange::missing, LocalEdit::none},
-      RecoveryCase{"resume_replaced", false, IncomingChange::replaced, LocalEdit::none},
-      RecoveryCase{"reopen_replaced", true, IncomingChange::replaced, LocalEdit::none},
-      RecoveryCase{"resume_peer_first", false, IncomingChange::earlierPeer, LocalEdit::none},
-      RecoveryCase{"reopen_peer_first", true, IncomingChange::earlierPeer, LocalEdit::none},
-      RecoveryCase{"tail_learn", false, IncomingChange::unchanged, LocalEdit::learn},
-      RecoveryCase{"tail_delete", false, IncomingChange::unchanged, LocalEdit::erase},
-      RecoveryCase{"tail_undo", false, IncomingChange::unchanged, LocalEdit::undo}}) {
-    const std::string name = std::string("linnet_sync_") + item.label;
-    std::unique_ptr<rime::Db> cleanup(db_factory->Create(name));
-    if (cleanup->Exists()) Fail("interrupted-sync fixture already exists");
-    std::unique_ptr<rime::UserDictionary> learning(component->Create(name, "userdb"));
-    if (!learning->Load()) Fail("cannot load the interrupted-sync dictionary");
-    auto resumed_db = component->FindDb(name);
-    rime::an<rime::Db> reference(new rime::UserDbWrapper<rime::LevelDb>(
-        oracle_directory / (name + ".userdb"), name));
-    if (!reference->Open() || !resumed_db->MetaUpdate("/tick", "10") ||
-        !reference->MetaUpdate("/tick", "10")) Fail("cannot seed interrupted-sync clocks");
-    for (size_t index = 0; index < existing_rows; ++index) {
-      if (!resumed_db->Update(existing_key(index), local_value) ||
-          !reference->Update(existing_key(index), local_value))
-        Fail("cannot seed interrupted-sync learning");
-    }
-    const auto before_activation = read_rows(reference.get());
-    auto merge_oracle = [&](const std::string& remote_tick, const std::string& contents) {
-      rime::UserDbMerger oracle(reference.get());
-      if (!oracle.MetaPut("/tick", remote_tick)) Fail("cannot seed recovery oracle clock");
-      // The extra row is absent locally and must appear in Query at activation.
-      for (size_t index = 0; index <= existing_rows; ++index)
-        if (!oracle.Put(existing_key(index), contents)) Fail("recovery oracle merge failed");
-      if (!oracle.CloseMerge()) Fail("recovery oracle did not finish");
-    };
-    if (!item.staging) merge_oracle("1000", remote_value);
-    const auto incoming = peer / (name + ".userdb.txt");
-    auto write_incoming = [&](const std::filesystem::path& file, const std::string& remote_tick,
-                               const std::string& contents) {
-      std::ofstream output(file);
-      output << "#@/db_name\t" << name << "\n#@/db_type\tuserdb\n#@/tick\t" << remote_tick << '\n';
-      for (size_t index = 0; index <= existing_rows; ++index)
-        output << existing_key(index) << '\t' << contents << '\n';
-      if (!output) Fail("cannot write the recovery snapshot");
-    };
-    write_incoming(incoming, "1000", remote_value);
-    // Publication of the new clock, not physical row count/write_revision,
-    // is the observable boundary. No caller may see a half-merged dictionary.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    bool activated = false;
-    while (std::chrono::steady_clock::now() < deadline) {
-      const int result = tick();
-      resumed_db->MetaFetch("/tick", &clock);
-      if (item.staging) {
-        auto pending = resumed_db->Query("\x02/");
-        if (pending && !pending->exhausted() && clock == "10") { activated = true; break; }
-      } else if (clock == "1000") { activated = true; break; }
-      expect_view(name + " staging", resumed_db.get(), before_activation, "10");
-      if (result != 1) break;
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    if (!activated) Fail("recovery fixture never reached the atomic activation boundary");
-    const std::string activation_clock = item.staging ? "10" : "1000";
-    expect_view(name + " activation", resumed_db.get(), read_rows(reference.get()), activation_clock);
-    if (!item.staging) {
-      // Move the durable range once before cancellation, reopening or editing
-      // the tail. Fetch/Query cover keys before, at and after that lower bound.
-      if (tick() != 1) Fail("active recovery fixture completed before a materialization slice");
-      expect_view(name + " partial materialization", resumed_db.get(), read_rows(reference.get()), "1000");
-    }
-
-    const auto other_peer = directory / "before-active-peer";
-    const auto other_incoming = other_peer / (name + ".userdb.txt");
-    if (item.edit != LocalEdit::none) {
-      // Index 128 lies beyond a 64-row materialization slice. Use exactly the
-      // same real UserDictionary operation against the one-shot reference.
-      rime::UserDictionary reference_learning(name, reference);
-      if (!reference_learning.Load() || !learning->NewTransaction() ||
-          !reference_learning.NewTransaction()) Fail("tail learning transaction unavailable");
-      rime::DictEntry entry;
-      const auto key = existing_key(existing_rows - 1);
-      const auto separator = key.find('\t');
-      entry.custom_code = key.substr(0, separator);
-      entry.text = key.substr(separator + 1);
-      const int commits = item.edit == LocalEdit::erase ? -1 : 1;
-      if (!learning->UpdateEntry(entry, commits) || !reference_learning.UpdateEntry(entry, commits))
-        Fail("cannot apply identical tail learning operations");
-      reference->MetaFetch("/tick", &clock);
-      expect_view(name + " user transaction", resumed_db.get(), read_rows(reference.get()), clock);
-      if (item.edit == LocalEdit::undo) {
-        if (!learning->RevertRecentTransaction() || !reference_learning.RevertRecentTransaction())
-          Fail("cannot undo identical tail learning operations");
-        expect_view(name + " undo learning", resumed_db.get(), read_rows(reference.get()), "1000");
-        // Erase must suppress an active intent too, and undo must restore it.
-        if (!learning->NewTransaction() || !reference_learning.NewTransaction() ||
-            !resumed_db->Erase(key) || !reference->Erase(key)) Fail("cannot erase the tail transactionally");
-        expect_view(name + " erased tail", resumed_db.get(), read_rows(reference.get()), "1000");
-        if (!learning->RevertRecentTransaction() || !reference_learning.RevertRecentTransaction())
-          Fail("cannot undo identical tail erasures");
-        if (!learning->NewTransaction() || !reference_learning.NewTransaction() ||
-            !resumed_db->Erase(key) || !reference->Erase(key) ||
-            !learning->CommitPendingTransaction() || !reference_learning.CommitPendingTransaction())
-          Fail("cannot commit identical tail erasures");
-        expect_view(name + " committed erase", resumed_db.get(), read_rows(reference.get()), "1000");
-      } else if (!learning->CommitPendingTransaction() || !reference_learning.CommitPendingTransaction()) {
-        Fail("cannot persist identical tail learning operations");
-      }
-    } else {
-      api->sync_user_data_step(nullptr);
-      if (item.incoming == IncomingChange::missing || item.incoming == IncomingChange::earlierPeer)
-        std::filesystem::remove(incoming);
-      if (item.incoming == IncomingChange::replaced || item.incoming == IncomingChange::earlierPeer) {
-        // Keep B weaker than A so its later clock cannot mask an unfinished A.
-        const std::string newer = "c=3 d=0.25 t=2000";
-        if (item.incoming == IncomingChange::earlierPeer) {
-          // A is no longer in cloud discovery, so B is guaranteed to be the
-          // first incoming snapshot; correctness cannot rely on directory order.
-          std::filesystem::create_directories(other_peer);
-          write_incoming(other_incoming, "2000", newer);
-        } else {
-          write_incoming(incoming, "2000", newer);
-        }
-        merge_oracle("2000", newer);
-      }
-      if (item.reopen) {
-        resumed_db.reset();
-        learning.reset();
-        if (component->FindDb(name)) Fail("cancel retained the interrupted live Db");
-        learning.reset(component->Create(name, "userdb"));
-        if (!learning->Load()) Fail("cannot naturally reopen the interrupted dictionary");
-        resumed_db = component->FindDb(name);
-      }
-    }
-    finish();
-    reference->MetaFetch("/tick", &clock);
-    expect_view(name + " recovered", resumed_db.get(), read_rows(reference.get()), clock);
-    resumed_db.reset();
-    learning.reset();
-    if (!reference->Close() || !reference->Remove()) Fail("cannot remove the recovery oracle");
-    if (!cleanup->Remove()) Fail("cannot remove the fixture-owned interrupted dictionary");
-    std::filesystem::remove(incoming);
-    std::filesystem::remove(other_incoming);
-    std::filesystem::remove(published.parent_path() / (name + ".userdb.txt"));
-  }
-
-  // A successful writer must never replace a readable snapshot with bytes
-  // rejected by its own next read. Exercise actual Rime serialization.
-  const std::string large_name = "linnet_sync_large";
-  std::unique_ptr<rime::Db> large_cleanup(db_factory->Create(large_name));
-  if (large_cleanup->Exists()) Fail("large-sync fixture already exists");
-  {
-    std::unique_ptr<rime::UserDictionary> learning(component->Create(large_name, "userdb"));
-    if (!learning->Load()) Fail("cannot load the large-sync dictionary");
-    auto large_db = component->FindDb(large_name);
-    if (!large_db->Update("da ci ku \t旧快照", "c=1 d=1 t=1")) Fail("cannot seed old snapshot");
-    finish();
-    const auto target = published.parent_path() / (large_name + ".userdb.txt");
-    const auto old_time = std::filesystem::last_write_time(target);
-    std::ifstream old_stream(target);
-    const std::string old_bytes((std::istreambuf_iterator<char>(old_stream)), {});
-    auto* large_transaction = dynamic_cast<rime::Transactional*>(large_db.get());
-    if (!large_transaction || !large_transaction->BeginTransaction())
-      Fail("cannot seed a real large learning transaction");
-    const std::string prefix = "da ci ku \t" + std::string(64 * 1024, 'x');
-    for (int index = 0; index < 272; ++index)
-      if (!large_db->Update(prefix + std::to_string(index), "c=1 d=1 t=1"))
-        Fail("cannot seed the large learning fixture");
-    if (!large_transaction->CommitTransaction()) Fail("cannot commit the large learning fixture");
-    const auto serialized = directory / "large-fixture.userdb.txt";
-    if (!large_db->Backup(serialized)) Fail("cannot serialize the large learning fixture");
-    const auto serialized_bytes = std::filesystem::file_size(serialized);
-    if (serialized_bytes <= 16 * 1024 * 1024 || serialized_bytes >= 32 * 1024 * 1024)
-      Fail("large-sync fixture is outside its required serialized-size boundary");
-    std::filesystem::remove(serialized);
-    const int result = finish(std::nullopt);
-    std::ifstream actual_stream(target);
-    const std::string actual_bytes((std::istreambuf_iterator<char>(actual_stream)), {});
-    if (result != -1 || actual_bytes != old_bytes ||
-        std::filesystem::last_write_time(target) != old_time) {
-      const int read_back = finish(std::nullopt);
-      recovery_failures.push_back("oversized snapshot " + std::to_string(serialized_bytes) +
-          " bytes: write returned " + std::to_string(result) + ", next read returned " +
-          std::to_string(read_back) + "; previous readable snapshot preserved=" +
-          (actual_bytes == old_bytes ? "true" : "false"));
-      std::cerr << "live-sync regression: " << recovery_failures.back() << '\n';
-    }
-    std::filesystem::remove(target);
-  }
-  if (!large_cleanup->Remove()) Fail("cannot remove the fixture-owned large dictionary");
-  if (!recovery_failures.empty()) {
-    std::ostringstream report;
-    report << "live synchronization recovery contract failed:";
-    for (const auto& failure : recovery_failures) report << "\n  " << failure;
-    Fail(report.str());
-  }
-
-  // Malformed remote rows must fail, without damaging input or our last file.
-  { std::ofstream corrupt(remote, std::ios::app); corrupt << "broken-row\n"; }
-  int failed = 1;
-  for (int index = 0; index < 100 && failed == 1; ++index) {
-    failed = tick();
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-  }
-  if (failed != -1 || std::filesystem::last_write_time(published) != written_at)
-    Fail("corrupt remote learning reported success or overwrote a valid snapshot");
-  api->sync_user_data_step(sync_directory.c_str());
-  api->sync_user_data_step(nullptr);
-  Enter(api, chinese, "nihao");
-  CandidateIndex(api, chinese, "你好");
-  std::sort(step_latency.begin(), step_latency.end());
-  std::sort(key_latency.begin(), key_latency.end());
-  const auto p99_step = step_latency[step_latency.size() * 99 / 100];
-  const auto p99_key = key_latency[key_latency.size() * 99 / 100];
-  const auto p95_typing = NearestRank(&typing_latency, 95);
-  const auto p99_typing = NearestRank(&typing_latency, 99);
-  if (p99_step > 5'000'000 || p99_key > 15'000'000 ||
-      p95_typing > 5'000'000 || p99_typing > 15'000'000)
-    Fail("online sync exceeded the input latency budget");
-  std::cout << "rime_smoke_test: live sync samples=" << samples
-            << " step_p99_ns=" << p99_step << " step_max_ns=" << step_latency.back()
-            << " two_keys_p99_ns=" << p99_key
-            << " all_keys_p95_ns=" << p95_typing << " all_keys_p99_ns=" << p99_typing << '\n';
-  api->destroy_session(chinese);
-  api->destroy_session(english);
+void ExpectUserDbUpgrade() {
+  for (const auto* type : {"leveldb", "userdb"}) ExpectLegacyJournal(type);
+  if (SharedLearningTrace("leveldb") != SharedLearningTrace("userdb"))
+    Fail("cached and uncached userdb traces diverged");
 }
 
 std::map<std::string, int> EmojiChoiceCounts(const char* dictionary_name) {
@@ -8083,6 +7585,12 @@ void ExpectZIMENumericAndRawCommit(RimeApi_stdbool* api) {
         Fail("emoji Space commit: expected=" + text + " actual=" + committed +
              " accepted=" + std::to_string(accepted) + " input=" + api->get_input(session));
     };
+    const auto private_before = EmojiChoiceCounts("linnet_zh");
+    api->set_option(session, "private_mode", true);
+    choose("😀");
+    api->set_option(session, "private_mode", false);
+    if (EmojiChoiceCounts("linnet_zh") != private_before)
+      Fail("private mode wrote a display-learning record");
     for (int index = 0; index < 3; ++index) choose("😀");
     Enter(api, session, "xiaolian");
     if (Candidates(api, session).front().text != "😀") Fail("emoji did not learn ahead of its source word");
@@ -8121,34 +7629,39 @@ void ExpectZIMENumericAndRawCommit(RimeApi_stdbool* api) {
     ExpectZIMEEmojiPersisted(api);
     std::cout << "ZIME emoji learning: emoji promotes, text re-promotes, disabled learning and source separation: PASS\n";
   }
-  if (!RIME_API_AVAILABLE(api, select_candidate_with_text) ||
-      api->select_candidate_with_text(0, 0, "fixture"))
+  if (!zime_api_v1(api) ||
+      zime_api_v1(api)->select_candidate_with_text(0, 0, "fixture"))
     Fail("translated selection API is missing or accepts an invalid lease");
   for (bool translate_tail : {false, true}) {
     const auto session = CreateSchemaSession(api, "linnet_zh_pinyin");
     Enter(api, session, "xiazhouni");
     api->set_caret_pos(session, 7);
     const auto index = CandidateIndex(api, session, "下周");
-    if (api->select_candidate_with_text(session, 99999, "wrong") ||
-        api->select_candidate_with_text(session, index, nullptr) ||
-        api->select_candidate_with_text(session, index, ""))
+    if (zime_api_v1(api)->select_candidate_with_text(session, 99999, "wrong") ||
+        zime_api_v1(api)->select_candidate_with_text(session, index, nullptr) ||
+        zime_api_v1(api)->select_candidate_with_text(session, index, ""))
       Fail("invalid translated selection mutated the native segment");
-    if (!api->select_candidate_with_text(session, index, "next week"))
+    if (!zime_api_v1(api)->select_candidate_with_text(session, index, "next week"))
       Fail("translated prefix was rejected");
     ExpectNoCommit(api, session, "partial translated prefix must retain its tail");
     const auto ctx = rime::Service::instance().GetSession(session)->context();
     if (ctx->input() != "xiazhouni" || ctx->GetPreedit().text.rfind("next week", 0) != 0)
       Fail("translated prefix lost its marked text or raw tail");
+    RIME_STRUCT(RimeCandidatePreview, preview);
+    if (!api->get_candidate_preview(session, &preview) || !preview.text_before_selection ||
+        std::string(preview.text_before_selection) != "next week" ||
+        !preview.selected_text || !*preview.selected_text || !api->free_candidate_preview(&preview))
+      Fail("native candidate preview disagrees with the translated prefix");
     if (translate_tail) {
-      if (!api->select_candidate_with_text(session, CandidateIndex(api, session, "你"), "you") ||
+      if (!zime_api_v1(api)->select_candidate_with_text(session, CandidateIndex(api, session, "你"), "you") ||
           TakeCommit(api, session) != "next weekyou")
         Fail("translated tail replaced an already confirmed prefix");
-    } else if (!api->commit_raw_input(session) || TakeCommit(api, session) != "next weekni") {
+    } else if (!zime_api_v1(api)->commit_raw_input(session) || TakeCommit(api, session) != "next weekni") {
       Fail("raw Return discarded a confirmed translated prefix or the raw suffix");
     }
     ExpectNoCommit(api, session, "translated selection duplicated a commit");
     api->set_input(session, "nihao");
-    api->commit_raw_input(session);
+    zime_api_v1(api)->commit_raw_input(session);
     if (TakeCommit(api, session) != "nihao") Fail("translation leaked into the next composition");
     api->destroy_session(session);
   }
@@ -8157,7 +7670,7 @@ void ExpectZIMENumericAndRawCommit(RimeApi_stdbool* api) {
     Enter(api, session, "xiazhouni");
     api->set_caret_pos(session, 7);
     api->select_candidate(session, CandidateIndex(api, session, "下周"));
-    if (!api->select_candidate_with_text(session, CandidateIndex(api, session, "你"), "you") ||
+    if (!zime_api_v1(api)->select_candidate_with_text(session, CandidateIndex(api, session, "你"), "you") ||
         TakeCommit(api, session) != "下周you")
       Fail("translation discarded a previously selected source prefix");
     api->destroy_session(session);
@@ -8166,11 +7679,11 @@ void ExpectZIMENumericAndRawCommit(RimeApi_stdbool* api) {
     const auto session = CreateSchemaSession(api, "linnet_zh_pinyin");
     Enter(api, session, "xiazhouni");
     api->set_caret_pos(session, 7);
-    if (!api->select_candidate_with_text(session, CandidateIndex(api, session, "下周"), "next week"))
+    if (!zime_api_v1(api)->select_candidate_with_text(session, CandidateIndex(api, session, "下周"), "next week"))
       Fail("translation reopen fixture could not confirm its prefix");
     const auto context = rime::Service::instance().GetSession(session)->context();
     if (!context->ReopenPreviousSelection() || context->GetPreedit().text.find("next week") != std::string::npos ||
-        !api->commit_raw_input(session) || TakeCommit(api, session) != "xiazhouni")
+        !zime_api_v1(api)->commit_raw_input(session) || TakeCommit(api, session) != "xiazhouni")
       Fail("reopening a translated selection retained its old replacement text");
     api->destroy_session(session);
   }
@@ -8184,7 +7697,7 @@ void ExpectZIMENumericAndRawCommit(RimeApi_stdbool* api) {
         if (before.empty()) Fail("raw commit fixture has no candidates");
         api->highlight_candidate_on_current_page(session, 1);
         ExpectNoCommit(api, session, "highlight before original input");
-        const bool handled = key == 0 ? api->commit_raw_input(session) : api->process_key(session, key, 0);
+        const bool handled = key == 0 ? zime_api_v1(api)->commit_raw_input(session) : api->process_key(session, key, 0);
         const std::string expected = input;
         if (!handled || TakeCommit(api, session) != expected)
           Fail("Return/API selected a candidate instead of raw input: " + std::string(schema) + "/" + input);
@@ -8307,7 +7820,7 @@ void ExpectZIMESpaceSelection(RimeApi_stdbool* api) {
     api->set_caret_pos(session, 7);
     const auto prefix = CandidateIndex(api, session, "下周");
     if (translate_prefix) {
-      if (!api->select_candidate_with_text(session, prefix, "next week")) Fail("Space translated prefix fixture failed");
+      if (!zime_api_v1(api)->select_candidate_with_text(session, prefix, "next week")) Fail("Space translated prefix fixture failed");
     } else if (!HighlightCandidate(api, session, prefix) || !api->process_key(session, XK_space, 0)) {
       Fail("Space could not confirm a partial Chinese candidate");
     }
@@ -8399,8 +7912,8 @@ void ExpectZIMESessionSoak(RimeApi_stdbool* api) {
 int main(int argc, char** argv) {
   const bool zime_soak_probe =
       argc == 4 && std::strcmp(argv[3], "--zime-soak-probe") == 0;
-  const bool live_sync_probe =
-      argc == 4 && std::strcmp(argv[3], "--live-sync-probe") == 0;
+  const bool userdb_upgrade_probe =
+      argc == 4 && std::strcmp(argv[3], "--userdb-upgrade-probe") == 0;
   const bool input_options_probe =
       argc == 4 && std::strcmp(argv[3], "--input-options-probe") == 0;
   const bool input_switches_probe =
@@ -8469,11 +7982,11 @@ int main(int argc, char** argv) {
       !zime_english_ranking_reopen_probe && !zime_english_learning_off_probe && !zime_chinese_learning_off_probe &&
       !mixed_learning_on_probe &&
       !mixed_learning_off_probe &&
-      !mixed_latency_probe && !warm_session_probe && !cold_client_probe && !live_sync_probe) {
+      !mixed_latency_probe && !warm_session_probe && !cold_client_probe && !userdb_upgrade_probe) {
     Fail("usage: rime_smoke_test SHARED_DATA_DIR USER_DATA_DIR "
          "[--input-options-probe|--input-switches-probe|--settings-off-probe|--learning-off-probe|"
          "--profile-key-matrix-probe|"
-         "--lifecycle-raw-exit-probe|"
+         "--lifecycle-raw-exit-probe|--userdb-upgrade-probe|"
          "--page-size-probe EXPECTED|"
          "--english-profile-probe PROFILE CHINESE_SCHEMA CODE PREFIX|"
          "--fast-config-reload-probe|--prediction-punctuation-probe|"
@@ -8511,7 +8024,9 @@ int main(int argc, char** argv) {
   traits.distribution_code_name = "linnet-tests";
   traits.distribution_version = "0.1.0";
   traits.app_name = "rime.linnet-tests";
-  traits.min_log_level = 2;
+  // Only the default matrix counts PredictDb loads. The 1.19 logger filters
+  // these INFO events before they reach stderr at ERROR verbosity.
+  traits.min_log_level = argc == 3 ? RIME_LOG_INFO : RIME_LOG_ERROR;
   traits.log_dir = "";
 
   api->setup(&traits);
@@ -8524,12 +8039,13 @@ int main(int argc, char** argv) {
     api->finalize();
     Fail("octagram module was not loaded");
   }
+  ExpectZimeExtension(api);
   inherited_profile_fixture = profile_key_matrix_probe;
   ExpectSchemaList(api, inherited_profile_fixture);
-  if (live_sync_probe) {
-    ExpectLiveUserDataSync(api);
+  if (userdb_upgrade_probe) {
+    ExpectUserDbUpgrade();
     api->finalize();
-    std::cout << "rime_smoke_test: live user dictionary sync: PASS\n";
+    std::cout << "rime_smoke_test: userdb legacy migration, rollback and cache parity: PASS\n";
     return 0;
   }
   std::string expected_fresh_schema = "linnet_zh_pinyin";

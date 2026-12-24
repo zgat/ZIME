@@ -102,7 +102,8 @@ end
 
 -- 上屏处理：检测"逐字选字"组成的整词，写入用户词典
 function AP.commit_handler(ctx, env)
-    if not env.enable or not env.memory or not ctx or not ctx.composition then
+    if not env.enable or not env.memory or not ctx or not ctx.composition
+        or ctx:get_option("private_mode") then
         return
     end
 
