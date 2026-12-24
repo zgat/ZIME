@@ -3,7 +3,7 @@
 面向 Apple Silicon、macOS 13 及以上版本的本地优先双语输入法。
 输入中文看英文释义，输入英文看中文释义；译文默认只在候选框展示，主动切换并选中后才会上屏。
 
-[下载 0.1.29 开发预览](https://github.com/zgat/ZIME/releases/tag/v0.1.29) ·
+[下载 0.2.0 开发预览](https://github.com/zgat/ZIME/releases/tag/v0.2.0) ·
 [安装说明](docs/ZIME-INSTALL.md) · [更新日志](CHANGELOG.md)
 
 ![中英文候选与逐行释义](resources/readme/bilingual-features.png)
@@ -71,16 +71,16 @@
 - 两种升级方式均保留个人词频、自定义词和设置，并创建回滚备份，不必先卸载。
 
 首次安装或更新内置词库与 LTS 模型，请使用完整 ZIP / PKG。
-已有 0.1.17 或更新完整数据可使用 Core 更新程序，保留已有语言数据；获取本次新 LTS 模型必须使用完整包。
+已安装 0.1.17 或更新版本完整数据的用户可以使用 Core。要同时更新 OpenCC 简繁转换表，请选择完整包。
 下载入口和操作步骤见 [安装说明](docs/ZIME-INSTALL.md)。
 仍为 Ad-hoc 开发预览：PKG 未使用 Developer ID 签名，App 和 PKG 均未经过 Apple 公证，未开启自动更新频道。
 GitHub 自动生成的 Source code ZIP/TAR 是源码，不是安装包。
 
 ## 更新公告
 
+- **0.2.0** 升级至 librime 1.19.0，自动重建旧拼音索引，优化中英混输学习。完整包更新 OpenCC 简繁转换表。[详情](docs/releases/ZIME-0.2.0.md)
 - **0.1.29** 更新万象 Base、LTS 模型和本地释义，修复繁体分段选词学习、英文补全与会话恢复。请用完整包更新全部数据。[详情](docs/releases/ZIME-0.1.29.md)
 - **0.1.26** 更新用于离线组句的万象简体 LTS 模型。[详情](docs/releases/ZIME-0.1.26.md)
-- **0.1.25** 修复完整拼音被英文缩写抢占的问题。[详情](docs/releases/ZIME-0.1.25.md)
 
 更早的变更与验证范围见 [验证记录索引](docs/VALIDATION.md)，完整更新说明见 [更新日志](CHANGELOG.md)。
 
