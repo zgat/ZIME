@@ -679,10 +679,17 @@ final class SettingsUITests: XCTestCase {
       add.click()
       let added = fields.element(boundBy: originalCount + offset)
       XCTAssertTrue(added.waitForExistence(timeout: 3))
+      let visible = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "isHittable == true"), object: added)
+      XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 3), .completed,
+        "Add did not reveal \(fieldLabel)")
       // Typing through the application must reach the new field without a click.
       let typed = "entry\(offset)"
       app.typeText(typed)
-      XCTAssertEqual(added.value as? String, typed, "Add did not focus \(fieldLabel)")
+      let edited = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value == %@", typed), object: added)
+      XCTAssertEqual(XCTWaiter.wait(for: [edited], timeout: 3), .completed,
+        "Add did not focus \(fieldLabel)")
       XCTAssertTrue(app.scrollViews["settings.page.scroll"].firstMatch.frame.contains(added.frame))
     }
     XCTAssertEqual(fields.count, originalCount + 3)
@@ -711,7 +718,7 @@ final class SettingsUITests: XCTestCase {
     }
     while removes.count > originalRemoveCount {
       let addedRow = removes.element(boundBy: originalRemoveCount)
-      XCTAssertTrue(addedRow.waitForExistence(timeout: 3))
+      try reveal(addedRow, named: removeLabel, in: app)
       addedRow.click()
     }
     XCTAssertEqual(fields.count, originalCount)

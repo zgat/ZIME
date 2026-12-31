@@ -315,6 +315,15 @@ struct LinnetCandidateWindowInteractionTests {
     let fullNote = "you (Mainland China: 妳 is not commonly used; 你 is used to address both males and females.)"
     let firstSense = "you (informal, as opposed to courteous 您[nin2])"
     let comment = "\u{001E}\(firstSense)\u{001F}\(fullNote)\u{001F}third sense for full help"
+    var items: [SquirrelInputController.CandidateItem] = []
+    for index in 0..<9 {
+      let text = index == 0 ? "你" : "候选\(index)"
+      let detail = index == 0 ? comment : "\u{001E}candidate"
+      items.append(.init(text: text, comment: detail, page: 0, indexOnPage: index,
+        absoluteIndex: index, selectionLabel: String(index + 1)))
+    }
+    let snapshot = SquirrelInputController.CandidateSnapshot(
+      items: items, pageSize: 9, currentPage: 0, isLastPage: true)
     for scheme in ["linnet_macos_light", "linnet_macos_dark"] {
       guard let sample = parseThemeSamples(yaml)[scheme] else {
         failures.append("missing macOS theme")
@@ -326,10 +335,6 @@ struct LinnetCandidateWindowInteractionTests {
         panel.bind(controller: controller)
         let view = panel.view
         configureThemeLayout(view.lightTheme, sample: sample, point: point, linear: false)
-        let snapshot = SquirrelInputController.CandidateSnapshot(items: (0..<9).map { index in
-          .init(text: index == 0 ? "你" : "候选\(index)", comment: index == 0 ? comment : "\u{001E}candidate",
-            page: 0, indexOnPage: index, absoluteIndex: index, selectionLabel: String(index + 1))
-        }, pageSize: 9, currentPage: 0, isLastPage: true)
         require(panel.update(preedit: "ni", selRange: .empty, caretPos: 2,
           candidates: snapshot, highlighted: 0, update: true, controller: controller), "long definition not published")
         render(view)
