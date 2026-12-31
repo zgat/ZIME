@@ -109,6 +109,7 @@ final class SquirrelInputController: IMKInputController {
       let deadKey = modifiers.isDisjoint(with: [.command, .control])
         && (server()?.lastKeyEventWasDeadKey() ?? false)
       if input.keycode != UInt32(XK_VoidSymbol) {
+        observeSmartEnglishDocumentStart(modifiers: modifiers)
         let rimeModifiers = SquirrelKeycode.osxModifiersToRime(modifiers: modifiers)
         let handled = processKey(
           input.keycode,
@@ -318,6 +319,19 @@ extension SquirrelInputController {
       activeClient != nil &&
       sessionLease == expectedLease &&
       expectedLease.isCurrent(sessionExists: { rimeAPI.find_session($0) })
+  }
+
+  /// Only the client knows its insertion point. Pass a single hint before the
+  /// first key, without reading the text or disturbing known punctuation.
+  private func observeSmartEnglishDocumentStart(modifiers: NSEvent.ModifierFlags) {
+    guard inputModeIdentity?.schemaID == "linnet_en", inputModeIdentity?.asciiMode == false,
+      NSApp.squirrelAppDelegate.activeSettingsDocument?.english.sentenceCapitalization == true,
+      modifiers.isDisjoint(with: [.command, .control, .option]),
+      let lease = sessionLease, rimeAPI.get_input(session)?.pointee == 0,
+      activeClient?.selectedRange() == NSRange(location: 0, length: 0),
+      ownsCurrentSession(lease)
+    else { return }
+    rimeAPI.set_property(lease.identifier, "linnet/host_document_start_v1", "1")
   }
 
   private func handleCompositionMouseDown(

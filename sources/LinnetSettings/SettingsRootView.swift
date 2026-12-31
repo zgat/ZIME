@@ -50,10 +50,14 @@ struct SettingsRootView: View {
         .layoutPriority(1)
     }
     .task {
-      await model.prepareInitialState()
-      model.refreshBackups()
-      model.refreshLegacyImportCandidate()
-      if model.diagnostics == nil { model.refreshDiagnostics() }
+      if model.diagnostics == nil {
+        model.refreshDiagnostics()
+      } else {
+        model.refreshBackups()
+      }
+    }
+    .onChange(of: model.dataServicesAvailable) { available in
+      if available { model.refreshLegacyImportCandidate() }
     }
     .confirmationDialog(
       "Import existing Rime / Hallelujah data?",
@@ -95,6 +99,7 @@ struct SettingsRootView: View {
         if let pendingPortableImport { model.importPortable(pendingPortableImport) }
         pendingPortableImport = nil
       }
+      .disabled(model.operationActive || pendingPortableImport.map(model.canImportPortable) != true)
       Button("Cancel", role: .cancel) { pendingPortableImport = nil }
     } message: {
       if let pendingPortableImport {
@@ -113,6 +118,9 @@ struct SettingsRootView: View {
       }
       Button("Cancel", role: .cancel) { pendingRestore = nil }
     } message: {
+      if let date = pendingRestore?.createdAt {
+        Text(verbatim: model.archiveTime(date, locale: interfaceLanguage.locale))
+      }
       Text("The verified backup replaces current data. The current state is backed up first.")
     }
     .confirmationDialog(

@@ -18,7 +18,8 @@ module DevelopmentGateTest
   NATIVE = [*%w[verify_lua_lifetime.sh verify_data_release_baseline.sh verify_wanxiang_data_fetch.sh verify_wanxiang_name_projection.rb verify_chinese_upstream_workflow.sh].map { |n| "tests/#{n}" },
     "scripts/upstream-sync\tverify",
     *%w[verify_chinese_source_projection.sh verify_locked_release_asset.sh verify_chinese_grammar.sh
-      verify_profile_golden.rb verify_chinese_learning_policy.sh verify_rime_runtime.sh].map { |n| "tests/#{n}" },
+      verify_profile_golden.rb verify_chinese_learning_policy.sh verify_live_appearance_latency.sh
+      verify_rime_runtime.sh].map { |n| "tests/#{n}" },
     *%w[zime-shortcuts zime-bilingual zime-case zime-paging profile-key-matrix zime-soak].map { |n| "tests/verify_rime_runtime.sh\t--#{n}-probe" }].freeze
   APP_CHECKS = ["tests/verify_zime_app.sh\t#{APP}\tlocal", "tests/verify_visible_settings_fixture.sh\t--verify\tlocal",
     *PREPARE, "tests/generate_m2_fixtures.rb\t--check", "scripts/build-privacy\tscan\t#{APP}"].freeze
@@ -199,6 +200,7 @@ module DevelopmentGateTest
       "swallowed-failure" => [source.sub(call, call.sub(".rb; fi", ".rb || true; fi")),
         PLANS.fetch("release").index("tests/verify_candidate_translation_mutations.rb") + 1],
       "missing-coverage" => [source.sub("  linnet_test_call tests/verify_zime_coverage.sh", "  # tests/verify_zime_coverage.sh"), nil],
+      "missing-live-appearance" => [source.sub("  linnet_test_call tests/verify_live_appearance_latency.sh", ""), nil],
       "duplicate-native-probe" => [source.sub('    linnet_test_call tests/verify_rime_runtime.sh "${probe}"',
         '    linnet_test_call tests/verify_rime_runtime.sh "${probe}"' + "\n" + '    linnet_test_call tests/verify_rime_runtime.sh "${probe}"'), nil]
     }

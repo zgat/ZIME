@@ -310,26 +310,48 @@ enum LinnetSettingsContract {
 
 extension LinnetSettingsContract {
   static func productIdentity(startingAt bundle: Bundle = .main) -> ProductIdentity? {
-    guard let host = hostBundle(startingAt: bundle),
-      // Bundle caches Info.plist for the process lifetime. Installed identity
-      // must read both files from disk; Host captures this result once at start.
-      let infoData = try? Data(contentsOf: host.bundleURL.appending(path: "Contents/Info.plist")),
-      let info = try? PropertyListSerialization.propertyList(
-        from: infoData, options: [], format: nil) as? [String: Any],
-      let version = info["CFBundleShortVersionString"] as? String,
-      !version.isEmpty,
-      let buildText = info["CFBundleVersion"] as? String,
-      let build = UInt64(buildText), build > 0,
-      let data = try? Data(contentsOf: host.bundleURL.appending(
-        path: "Contents/Resources/LinnetRelease/VERSION.json")),
-      let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      document["version"] as? String == version,
-      document["build"] as? String == buildText,
-      let source = document["source"] as? [String: Any],
-      let revision = source["candidate_revision"] as? String,
-      isRevision(revision)
-    else { return nil }
-    return .init(version: version, build: build, revision: revision)
+    guard let host = hostBundle(startingAt: bundle) else { return nil }
+    return HostInstallation(at: host.bundleURL)?.identity
+  }
+
+  struct HostInstallation {
+    let identity: ProductIdentity?
+    private let legacyReply: Bool
+
+    init?(at app: URL) {
+      // Bundle caches Info.plist. Read both files afresh, even if the installed
+      // App directory survived an update. Host captures its identity at startup.
+      guard let infoData = try? Data(contentsOf: app.appending(path: "Contents/Info.plist")),
+        let info = try? PropertyListSerialization.propertyList(
+          from: infoData, options: [], format: nil) as? [String: Any],
+        let version = info["CFBundleShortVersionString"] as? String, !version.isEmpty,
+        let buildText = info["CFBundleVersion"] as? String,
+        let build = UInt64(buildText), build > 0
+      else { return nil }
+      let file = app.appending(path: "Contents/Resources/ZIMERelease/VERSION.json")
+      // v0.1.0 through v0.1.16 predate the release file. Only these exact
+      // version/build pairs may have neither an on-disk nor a running revision.
+      if build <= 17, version == "0.1.\(build - 1)", !FileManager.default.fileExists(atPath: file.path) {
+        identity = nil
+        legacyReply = true
+        return
+      }
+      guard let data = try? Data(contentsOf: file),
+        let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        document["version"] as? String == version,
+        document["build"] as? String == buildText,
+        let revision = document["source_revision"] as? String,
+        LinnetSettingsContract.isRevision(revision)
+      else { return nil }
+      identity = .init(version: version, build: build, revision: revision)
+      // Older Hosts read the superseded Linnet path when replying over IPC.
+      legacyReply = build < 41 && version.compare("0.2.2", options: .numeric) == .orderedAscending
+    }
+
+    func matchesRunningHost(_ running: ProductIdentity?) -> Bool {
+      if let running { return running == identity }
+      return legacyReply
+    }
   }
 
   static func validRuntimeReply(_ reply: RuntimeReply) -> Bool {

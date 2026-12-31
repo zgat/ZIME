@@ -44,7 +44,8 @@ enum LinnetSettingsProjectionRenderer {
     }
     projections[defaultCustomFile] = renderDefaultCustom(
       pageSize: document.appearance.pageSize,
-      chineseProfile: document.input.chineseProfile
+      chineseProfile: document.input.chineseProfile,
+      capsLockUppercase: document.input.capsLockUppercase
     )
     for schemaID in LinnetSettingsContract.ChineseProfile.allCases.map(\.schemaID) {
       if let schemaCustom = renderChineseSchemaCustom(
@@ -218,14 +219,20 @@ private extension LinnetSettingsProjectionRenderer {
 
   private static func renderDefaultCustom(
     pageSize: Int,
-    chineseProfile: LinnetSettingsContract.ChineseProfile
+    chineseProfile: LinnetSettingsContract.ChineseProfile,
+    capsLockUppercase: Bool
   ) -> String {
     // Core-only updates do not replace the language pack. Reconciliation runs
     // before every Rime start, so this projection is the installed-product
     // owner for policies that must override an older Active pack immediately.
     var entries = [
-      ("ascii_composer/switch_key/Caps_Lock", "commit_code"), ("ascii_composer/switch_key/Shift_L", "inline_ascii"), ("ascii_composer/switch_key/Shift_R", "inline_ascii"),
+      ("ascii_composer/good_old_caps_lock", capsLockUppercase ? "true" : "false"),
+      ("ascii_composer/switch_key/Caps_Lock", "commit_code"),
+      ("ascii_composer/switch_key/Shift_L", "inline_ascii"),
+      ("ascii_composer/switch_key/Shift_R", "inline_ascii"),
       ("linnet/recognizer_patterns/zz_code_token", quoted(codeTokenRecognizerPattern)),
+      ("punctuator/digit_separators", quoted(".")),
+      ("punctuator/digit_separator_action", "commit"),
       ("punctuator/half_shape/,", "{ commit: \"，\" }"),
       ("punctuator/half_shape/.", "{ commit: \"。\" }"),
       ("punctuator/half_shape/:", "{ commit: \"：\" }"),

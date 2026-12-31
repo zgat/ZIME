@@ -33,7 +33,7 @@ extension LinnetBackupStore {
     }
   }
 
-  static func backupRecord(_ transactionDirectory: URL) -> BackupRecord {
+  static func backupRecord(_ transactionDirectory: URL, checkingCancellation: Bool = false) -> BackupRecord {
     let transactionID = UUID(uuidString: transactionDirectory.lastPathComponent)
     let backup = transactionDirectory.appending(path: "backup", directoryHint: .isDirectory)
     let identity = try? transactionIdentity(transactionDirectory)
@@ -45,7 +45,7 @@ extension LinnetBackupStore {
         transactionDirectory: transactionDirectory,
         backupDirectory: backup,
         transactionID: transactionID,
-        state: .verified(try verifyBackup(at: backup)),
+        state: .verified(try verifyBackup(at: backup, checkingCancellation: checkingCancellation)),
         transactionIdentity: identity
       )
     } catch Failure.incompleteBackup {
@@ -210,7 +210,9 @@ extension LinnetBackupStore {
     )
   }
 
-  static func validate(_ archive: PortableArchive) throws {
+  static func validate(
+    _ archive: PortableArchive, preserving current: LinnetPersonalData? = nil
+  ) throws -> LinnetPersonalData {
     guard archive.formatVersion == portableFormatVersion else {
       throw Failure.unsupportedVersion(archive.formatVersion)
     }
@@ -225,7 +227,7 @@ extension LinnetBackupStore {
     guard payloadCategories == categories else {
       throw Failure.invalidCategory("payload does not match selected categories")
     }
-    try validatePortablePersonalData(archive.personal)
+    return try validatePortablePersonalData(archive.personal, preserving: current)
   }
 
   static func validatePersonalArtifacts(
@@ -273,8 +275,10 @@ extension LinnetBackupStore {
     }
   }
 
-  static func validatePortablePersonalData(_ artifacts: [PortablePersonalArtifact]) throws {
-    var candidate = LinnetPersonalData.empty
+  static func validatePortablePersonalData(
+    _ artifacts: [PortablePersonalArtifact], preserving current: LinnetPersonalData?
+  ) throws -> LinnetPersonalData {
+    var candidate = current ?? .empty
     for artifact in artifacts {
       switch artifact.category {
       case .customWords:
@@ -292,7 +296,7 @@ extension LinnetBackupStore {
       }
     }
     do {
-      _ = try LinnetPersonalDataStore.normalized(candidate)
+      return try LinnetPersonalDataStore.normalized(candidate)
     } catch {
       throw Failure.invalidDocument("personal data")
     }
@@ -349,7 +353,8 @@ extension LinnetBackupStore {
 
   static func collectBackupArtifacts(
     _ backupDirectory: URL,
-    formatVersion: Int
+    formatVersion: Int,
+    checkingCancellation: Bool = false
   ) throws -> [BackupArtifact] {
     let stable = backupDirectory.appending(path: "stable", directoryHint: .isDirectory)
     let learning = backupDirectory.appending(
@@ -392,7 +397,8 @@ extension LinnetBackupStore {
     for url in stableURLs {
       let name = url.lastPathComponent
       artifacts.append(try backupArtifact(
-        url, path: "stable/\(name)", learning: false, limit: stableArtifactLimit(name)))
+        url, path: "stable/\(name)", learning: false, limit: stableArtifactLimit(name),
+        checkingCancellation: checkingCancellation))
     }
     for url in learningURLs {
       let name = String(url.path.dropFirst(learning.path.count + 1))
@@ -401,18 +407,20 @@ extension LinnetBackupStore {
           url,
           path: "user-dictionaries/\(name)",
           learning: formatVersion != backupFormatVersion,
-          limit: maximumBackupArtifactBytes
+          limit: maximumBackupArtifactBytes, checkingCancellation: checkingCancellation
         ))
     }
     return artifacts.sorted { $0.path < $1.path }
   }
 
-  static func backupArtifact(_ url: URL, path: String, learning: Bool, limit: Int) throws
-    -> BackupArtifact {
+  static func backupArtifact(
+    _ url: URL, path: String, learning: Bool, limit: Int, checkingCancellation: Bool
+  ) throws -> BackupArtifact {
     let byteCount = try regularFileSize(url, limit: limit)
     let contents: String?
     if learning {
-      let data = try readBoundedRegularFile(url, limit: maximumBackupArtifactBytes)
+      let data = try readBoundedRegularFile(
+        url, limit: maximumBackupArtifactBytes, checkingCancellation: checkingCancellation)
       guard let decoded = String(data: data, encoding: .utf8) else {
         throw Failure.invalidDocument(path)
       }
@@ -425,7 +433,7 @@ extension LinnetBackupStore {
       path: path,
       byteCount: byteCount,
       rowCount: contents.map(learningRowCount),
-      sha256: try sha256(url, expectedBytes: byteCount)
+      sha256: try sha256(url, expectedBytes: byteCount, checkingCancellation: checkingCancellation)
     )
   }
 
@@ -679,7 +687,9 @@ extension LinnetBackupStore {
   /// Reads one current-user regular file through a single no-follow descriptor.
   /// Both byte count and inode metadata must remain identical for the complete
   /// read; a concurrent grow, shrink, replacement or rewrite is never accepted.
-  static func readBoundedRegularFile(_ url: URL, limit: Int) throws -> Data {
+  static func readBoundedRegularFile(
+    _ url: URL, limit: Int, checkingCancellation: Bool = false
+  ) throws -> Data {
     let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW)
     guard descriptor >= 0 else {
       if errno == ENOENT { throw Failure.missingArtifact(url.lastPathComponent) }
@@ -701,6 +711,7 @@ extension LinnetBackupStore {
     var result = Data()
     result.reserveCapacity(Int(before.st_size))
     while true {
+      if checkingCancellation { try Task.checkCancellation() }
       let chunk = try handle.read(upToCount: 1024 * 1024) ?? Data()
       if chunk.isEmpty { break }
       guard result.count <= limit - chunk.count else {
@@ -728,7 +739,7 @@ extension LinnetBackupStore {
     SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
   }
 
-  static func sha256(_ url: URL, expectedBytes: Int) throws -> String {
+  static func sha256(_ url: URL, expectedBytes: Int, checkingCancellation: Bool) throws -> String {
     let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW)
     guard descriptor >= 0 else { throw Failure.unsafeArtifact(url.lastPathComponent) }
     let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
@@ -736,6 +747,7 @@ extension LinnetBackupStore {
     var hasher = SHA256()
     var observed = 0
     while true {
+      if checkingCancellation { try Task.checkCancellation() }
       let data = try handle.read(upToCount: 1024 * 1024) ?? Data()
       if data.isEmpty { break }
       guard observed <= expectedBytes - data.count else {

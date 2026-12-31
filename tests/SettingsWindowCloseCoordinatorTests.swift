@@ -5,6 +5,13 @@ final class SettingsModel {
   var pendingChanges = false
   var operationActive = false
   var canApplyChanges = true
+  var inspectingArchive = false
+  var requestedCancellation = false
+
+  func cancelArchiveInspection() -> Bool {
+    if inspectingArchive { requestedCancellation = true }
+    return inspectingArchive
+  }
 
   func applyConfiguration(completion: (@MainActor (Bool) -> Void)? = nil) {
     completion?(false)
@@ -41,6 +48,14 @@ struct SettingsWindowCloseCoordinatorTests {
     coordinator.attach(to: window)
 
     model.pendingChanges = true
+    model.operationActive = true
+    model.inspectingArchive = true
+    guard !coordinator.windowShouldClose(window), model.requestedCancellation, model.pendingChanges,
+      window.closeCount == 0 else {
+      fail("close during archive inspection did not request cancellation and keep the draft")
+    }
+    model.operationActive = false
+    model.inspectingArchive = false
     coordinator.updateDocumentEditedState()
     coordinator.completeApply(accepted: false, for: window)
     guard window.closeCount == 0, window.isDocumentEdited, model.pendingChanges else {

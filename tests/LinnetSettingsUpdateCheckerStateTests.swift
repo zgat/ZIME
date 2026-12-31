@@ -17,7 +17,7 @@ struct LinnetSettingsUpdateCheckerStateTests {
 
       let hostURL = fixture.settings.bundleURL.deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
-      let versionURL = hostURL.appending(path: "Contents/Resources/LinnetRelease/VERSION.json")
+      let versionURL = hostURL.appending(path: "Contents/Resources/ZIMERelease/VERSION.json")
       let original = try Data(contentsOf: versionURL)
       try Data("{}".utf8).write(to: versionURL)
       checker.refreshInstalledIdentity()
@@ -74,13 +74,13 @@ struct LinnetSettingsUpdateCheckerStateTests {
       ]
     )
     let releaseDirectory = hostURL.appending(
-      path: "Contents/Resources/LinnetRelease", directoryHint: .isDirectory)
+      path: "Contents/Resources/ZIMERelease", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(
       at: releaseDirectory, withIntermediateDirectories: true)
     let versionData = try JSONSerialization.data(withJSONObject: [
       "version": identity.version,
       "build": String(identity.build),
-      "source": ["candidate_revision": identity.revision],
+      "source_revision": identity.revision,
     ])
     try versionData.write(to: releaseDirectory.appending(path: "VERSION.json"))
     guard let settings = Bundle(url: settingsURL) else { throw FixtureFailure.invalidBundle }

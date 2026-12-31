@@ -14,8 +14,12 @@ struct LinnetPersonalData: Equatable, Sendable {
       self.code = code
     }
 
+    func hasSameTableContent(as other: Self) -> Bool {
+      code == other.code && value.utf8.elementsEqual(other.value.utf8)
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
-      lhs.id == rhs.id && lhs.code == rhs.code && lhs.value.utf8.elementsEqual(rhs.value.utf8)
+      lhs.id == rhs.id && lhs.hasSameTableContent(as: rhs)
     }
   }
 
@@ -30,8 +34,12 @@ struct LinnetPersonalData: Equatable, Sendable {
       self.trigger = trigger
     }
 
+    func hasSameTableContent(as other: Self) -> Bool {
+      trigger == other.trigger && value.utf8.elementsEqual(other.value.utf8)
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
-      lhs.id == rhs.id && lhs.trigger == rhs.trigger && lhs.value.utf8.elementsEqual(rhs.value.utf8)
+      lhs.id == rhs.id && lhs.hasSameTableContent(as: rhs)
     }
   }
 

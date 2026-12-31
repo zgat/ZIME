@@ -65,6 +65,8 @@ constexpr char kPredictionNavigationProperty[] =
     "linnet/prediction_navigation_v1";
 constexpr char kSentenceBoundaryProperty[] =
     "linnet/sentence_boundary_v1";
+constexpr char kHostDocumentStartProperty[] =
+    "linnet/host_document_start_v1";
 constexpr char kModeReturnSchemaProperty[] =
     "linnet/mode_return_schema_v1";
 constexpr char kForcedRawCandidateType[] = "linnet_forced_raw";
@@ -3486,7 +3488,8 @@ void ExpectNoCommit(RimeApi_stdbool* api,
 
 void ExpectCapsLockCommitsRawCode(RimeApi_stdbool* api,
                                   const char* schema_id,
-                                  const char* input) {
+                                  const char* input,
+                                  bool uppercase) {
   const RimeSessionId session = CreateSchemaSession(api, schema_id);
   Enter(api, session, input);
   const auto before = rime::Service::instance().GetSession(session);
@@ -3495,7 +3498,7 @@ void ExpectCapsLockCommitsRawCode(RimeApi_stdbool* api,
          " Caps Lock raw-code fixture did not start composing '" + input +
          "'");
   }
-  if (api->process_key(session, XK_Caps_Lock, 0) ||
+  if (api->process_key(session, XK_Caps_Lock, 0) == uppercase ||
       !api->get_option(session, "ascii_mode")) {
     Fail(std::string(schema_id) +
          " did not enter raw ASCII while preserving composition '" + input +
@@ -3590,20 +3593,40 @@ void ExpectReturnPreservesExplicitPrefix(RimeApi_stdbool* api) {
   api->destroy_session(session);
 }
 
-void ExpectCapsLockRawPath(RimeApi_stdbool* api, const char* schema_id) {
-  ExpectCapsLockCommitsRawCode(api, schema_id, "shi");
+void ExpectCapsLockRawPath(RimeApi_stdbool* api, const char* schema_id,
+                           bool uppercase = true) {
+  ExpectCapsLockCommitsRawCode(api, schema_id, "shi", uppercase);
   const RimeSessionId session = CreateSchemaSession(api, schema_id);
   if (api->get_option(session, "ascii_mode")) {
     Fail(std::string(schema_id) + " unexpectedly started in ASCII mode");
   }
-  if (api->process_key(session, XK_Caps_Lock, 0) ||
+  if (api->process_key(session, XK_Caps_Lock, 0) == uppercase ||
       !api->get_option(session, "ascii_mode")) {
     Fail(std::string(schema_id) + " did not enter the Caps Lock raw path");
   }
-  if (api->process_key(session, 'A', kLockMask)) {
-    Fail(std::string(schema_id) + " swallowed Caps Lock raw text");
+  // With system capitalization enabled the client owns each letter. With it
+  // disabled the composer corrects the Caps Lock case, including Shift chords.
+  for (const auto& [key, modifiers, expected] :
+       std::array<std::tuple<int, int, const char*>, 2>{{
+           {'A', kLockMask, "a"}, {'a', kLockMask | kShiftMask, "A"}}}) {
+    const bool handled = api->process_key(session, key, modifiers);
+    if (handled == uppercase ||
+        (handled && TakeCommit(api, session, "Caps Lock letter") != expected)) {
+      Fail(std::string(schema_id) + " ignored the Caps Lock case preference");
+    }
+    ExpectNoCommit(api, session, "Caps Lock letter passthrough or duplicate");
   }
-  ExpectNoCommit(api, session, "Caps Lock raw text");
+  for (int modifier : {RimeModifier::kControlMask, kAltMask, kSuperMask}) {
+    if (api->process_key(session, 'A', kLockMask | modifier)) {
+      Fail(std::string(schema_id) + " swallowed a Caps Lock shortcut");
+    }
+    ExpectNoCommit(api, session, "Caps Lock shortcut");
+  }
+  if (api->process_key(session, '1', kLockMask) ||
+      api->process_key(session, '/', kLockMask)) {
+    Fail(std::string(schema_id) + " swallowed raw numbers or punctuation");
+  }
+  ExpectNoCommit(api, session, "Caps Lock raw punctuation");
 
   // Caps Lock owns this raw-ASCII session. Shift events carry LockMask and
   // must remain ordinary host events rather than being mistaken for a fresh
@@ -3627,7 +3650,7 @@ void ExpectCapsLockRawPath(RimeApi_stdbool* api, const char* schema_id) {
   if (!api->get_option(session, "ascii_mode")) {
     Fail(std::string(schema_id) + " left raw ASCII after a Caps Lock Shift chord");
   }
-  if (api->process_key(session, XK_Caps_Lock, kLockMask) ||
+  if (api->process_key(session, XK_Caps_Lock, kLockMask) == uppercase ||
       api->get_option(session, "ascii_mode")) {
     Fail(std::string(schema_id) + " did not leave the Caps Lock raw path");
   }
@@ -7417,7 +7440,24 @@ void ExpectFormalProfileKeyMatrix(RimeApi_stdbool* api) {
       }
     }
 
-    for (const std::string& numeric : {"1,000", "3.14", "12:30"}) {
+    // Only a period immediately following a digit bypasses Chinese punctuation.
+    // The final period must commit immediately, even without a following digit.
+    for (const auto& [input, expected] :
+         std::array<std::pair<const char*, const char*>, 7>{{
+             {"123.456", "123.456"}, {"123.456.789", "123.456.789"},
+             {"123.", "123."}, {"123..456", "123.。456"},
+             {"123 .", "123 。"}, {"1,000", "1，000"}, {"12:30", "12：30"}}}) {
+      const RimeSessionId numeric_session = CreateSchemaSession(api, schema_id.c_str());
+      const auto actual = SimulateHostText(api, numeric_session, input);
+      const auto after = ReadKeyInteractionSnapshot(api, numeric_session);
+      api->destroy_session(numeric_session);
+      if (actual != expected || !after.input.empty() ||
+          after.composition_size != 0 || !after.candidates.empty()) {
+        Fail(schema_id + " Chinese-punctuation numeric input '" + input +
+             "' produced '" + actual + "' instead of '" + expected + "'");
+      }
+    }
+    for (const std::string& numeric : {"1,000", "3.14", "12:30", "123.456.789", "123."}) {
       const RimeSessionId numeric_session =
           CreateSchemaSession(api, schema_id.c_str());
       api->set_option(numeric_session, "ascii_punct", true);
@@ -7835,6 +7875,84 @@ void ExpectZIMESpaceSelection(RimeApi_stdbool* api) {
   std::cout << "ZIME Space: highlighted candidate, pages 3-9, mixed input, partial prefixes and English spacing: PASS\n";
 }
 
+void ExpectSmartEnglishSentenceBoundaries(RimeApi_stdbool* api) {
+  // Keep the weakly cached config alive across isolated sessions.
+  constexpr char option[] = "linnet_english_interaction/sentence_capitalization";
+  const auto owner = CreateSchemaSession(api, "linnet_en");
+  const auto disabled = CreateSchemaSession(api, "linnet_en");
+  api->set_property(disabled, kHostDocumentStartProperty, "1");
+  if (SelectNormalizedCandidate(api, disabled, "noted", "noted") != "noted") {
+    Fail("document start ignored disabled sentence capitalization");
+  }
+  api->destroy_session(disabled);
+
+  SetSchemaBool(api, "linnet_en", option, true);
+  auto expect_initial = [api](RimeSessionId session, const std::string& spelling) {
+    ContinueInput(api, session, spelling);
+    const auto candidates = Candidates(api, session);
+    if (candidates.empty() || candidates.front().text != "Noted" ||
+        !api->process_key(session, XK_space, 0) ||
+        TakeCommit(api, session) != "Noted ") {
+      Fail("sentence start lost candidate capitalization or Space spacing: " + spelling);
+    }
+    ExpectSessionPropertyAbsent(api, session, kSentenceBoundaryProperty,
+                                "completed sentence-initial word");
+    api->destroy_session(session);
+  };
+  for (const auto& prefix : {"", "\"", "'", "(", "[", "{", "\"("}) {
+    const auto session = CreateSchemaSession(api, "linnet_en");
+    api->set_property(session, kHostDocumentStartProperty, "1");
+    ExpectSessionPropertyAbsent(api, session, kHostDocumentStartProperty,
+                                "consumed document start");
+    if (SimulateHostText(api, session, prefix) != prefix) {
+      Fail("opening sentence punctuation was swallowed");
+    }
+    expect_initial(session, "noted");
+  }
+  for (const auto& prefix : {". ", "!  ", "? ", ".\" ", ".) ", "!'] ", "?}) "}) {
+    const auto session = CreateSchemaSession(api, "linnet_en");
+    if (SimulateHostText(api, session, prefix) != prefix) {
+      Fail("sentence separators did not reach the host");
+    }
+    expect_initial(session, "noted");
+  }
+  for (const auto& spelling : {"notex{BackSpace}d", "notexd{Left}{Left}{Delete}{Right}"}) {
+    const auto session = CreateSchemaSession(api, "linnet_en");
+    api->set_property(session, kHostDocumentStartProperty, "1");
+    expect_initial(session, spelling);
+  }
+  for (int key : {XK_Return, XK_KP_Enter}) {
+    const auto session = CreateSchemaSession(api, "linnet_en");
+    if (api->process_key(session, key, 0)) Fail("empty Return did not reach the host");
+    expect_initial(session, "noted");
+  }
+  for (const auto& prefix : {"", "(", "\"", ")", "]", "}"}) {
+    const auto session = CreateSchemaSession(api, "linnet_en");
+    if (SimulateHostText(api, session, prefix) != prefix) Fail("paired mark was swallowed");
+    ExpectSessionPropertyAbsent(api, session, kSentenceBoundaryProperty,
+                                "unknown caret or noninitial paired punctuation");
+    ContinueInput(api, session, "no");
+    api->set_property(session, kHostDocumentStartProperty, "1");
+    ExpectSessionPropertyAbsent(api, session, kHostDocumentStartProperty,
+                                "document start during composition");
+    if (BaseText(ContinueAndSelectNormalizedCandidate(api, session, "ted", "noted")) != "noted") {
+      Fail("an unknown caret or in-progress hint incorrectly caused capitalization");
+    }
+    api->destroy_session(session);
+  }
+  const auto raw = CreateSchemaSession(api, "linnet_en");
+  api->set_property(raw, kHostDocumentStartProperty, "1");
+  Enter(api, raw, "noted");
+  if (!api->process_key(raw, kReturn, 0) || TakeCommit(api, raw) != "noted") {
+    Fail("capitalization changed Return raw-input submission");
+  }
+  ExpectSessionPropertyAbsent(api, raw, kSentenceBoundaryProperty, "raw-input Return");
+  api->destroy_session(raw);
+  SetSchemaBool(api, "linnet_en", option, false);
+  api->destroy_session(owner);
+  std::cout << "ZIME sentence starts: caret, paired punctuation, editing, spaces and Return: PASS\n";
+}
+
 }  // namespace
 
 void ExpectFullPinyinDefaultRanking(RimeApi_stdbool* api) {
@@ -8076,6 +8194,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (zime_case_probe) {
+    ExpectSmartEnglishSentenceBoundaries(api);
     ExpectZIMECaseInsensitiveDefinitions(api);
     api->finalize();
     return 0;
@@ -8260,6 +8379,9 @@ int main(int argc, char** argv) {
   }
 
   if (input_options_probe) {
+    for (const char* schema : kProductSchemaIDs) {
+      ExpectCapsLockRawPath(api, schema, false);
+    }
     const RimeSessionId chinese =
         CreateSchemaSession(api, "linnet_zh_pinyin");
     if (!api->get_option(chinese, "traditionalization")) {
@@ -8329,6 +8451,9 @@ int main(int argc, char** argv) {
 
   if (input_switches_probe) {
     ExpectDeployedInputSwitches(api);
+    for (const char* schema : kProductSchemaIDs) {
+      ExpectCapsLockRawPath(api, schema, true);
+    }
     api->finalize();
     std::cout << "rime_smoke_test: graphical Chinese switch behavior: PASS\n";
     return 0;
@@ -8568,8 +8693,8 @@ int main(int argc, char** argv) {
   ExpectNormalizedBefore(api, trained, "i", "if", "in");
   api->destroy_session(trained);
 
-  // Sentence capitalization is disabled by default and only follows a
-  // sentence terminator observed by this Rime session when explicitly on.
+  ExpectSmartEnglishSentenceBoundaries(api);
+  // Check the independent punctuation, shortcut and raw-input boundaries.
   const RimeSessionId capitalization_disabled =
       CreateSchemaSession(api, "linnet_en");
   if (api->process_key(capitalization_disabled, '.', 0)) {

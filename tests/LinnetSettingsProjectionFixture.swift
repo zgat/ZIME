@@ -54,6 +54,7 @@ struct LinnetSettingsProjectionFixture {
       document.input.chineseProfile = .fullPinyin
       document.input.pinyinReverseTrigger = .verticalBar
       document.input.traditionalChinese = true
+      document.input.capsLockUppercase = false
       document.english.sentenceCapitalization = false
       document.shortcuts.smartComplete = nil
       document.english.spaceAddsTrailingSpace = false

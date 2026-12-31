@@ -91,14 +91,30 @@ lua_plugin="${dist}/lib/rime-plugins/librime-lua.dylib"
 # The static Lua state's guard sequence lives inside rime_lua_initialize().
 # Locate the function's address range, then require __cxa_guard_acquire and
 # __cxa_atexit stub calls within it.
-func_start="$(nm "${lua_plugin}" | awk \
-  '$2 == "t" && $3 == "__ZL19rime_lua_initializev" && !found {print $1; found = 1}')"
-[[ -n "${func_start}" ]] || fail "rime_lua_initialize not found in the dylib"
-# Scan to EOF (an early exit would SIGPIPE sort under pipefail) and keep the
-# first text symbol after func_start.
-func_end="$(nm "${lua_plugin}" | sort | awk -v s="${func_start}" \
-  '$1 > s && $2 ~ /^[tT]$/ && !found {print $1; found = 1}')"
-[[ -n "${func_end}" ]] || fail "could not bound rime_lua_initialize"
+# nm addresses such as 0000000000007e14 look like scientific notation to
+# awk. Parse hex explicitly and skip aliases at the same address.
+lua_initializer_range() {
+  ruby -e '
+    addresses = []
+    start = nil
+    STDIN.each_line do |line|
+      address, kind, name = line.split
+      next unless %w[t T].include?(kind) && /\A[0-9a-f]+\z/i.match?(address)
+      value = Integer(address, 16)
+      addresses << value
+      start = value if name == "__ZL19rime_lua_initializev"
+    end
+    abort "missing Lua initializer" unless start
+    finish = addresses.select { |v| v > start }.min
+    abort "unbounded Lua initializer" unless finish
+    puts "%x %x" % [start, finish]
+  '
+}
+fixture="$(printf '%s\n' '00007e13 t previous' '00007e14 t __ZL19rime_lua_initializev' \
+  '00007e14 T alias' '00007e20 d data' '00008abc t later' '000083cc t next' | lua_initializer_range)"
+[[ "${fixture}" == "7e14 83cc" ]] || fail "hex symbol range regression"
+func_range="$(nm "${lua_plugin}" | lua_initializer_range)" || fail "could not bound rime_lua_initialize"
+read -r func_start func_end <<< "${func_range}"
 
 guard_stub="$(otool -Iv "${lua_plugin}" | awk \
   '$NF == "___cxa_guard_acquire" && !found {print $1; found = 1}')"
@@ -113,8 +129,8 @@ disasm="$(mktemp "${TMPDIR:-/tmp}/lua-init-disasm.XXXXXX")"
 xcrun llvm-objdump --disassemble --start-address="0x${func_start}" \
   --stop-address="0x${func_end}" "${lua_plugin}" > "${disasm}" ||
   fail "disassembly failed"
-guard_calls="$(grep -c "bl[[:space:]]0x${guard_hex}" "${disasm}" || true)"
-atexit_calls="$(grep -c "bl[[:space:]]0x${atexit_hex}" "${disasm}" || true)"
+guard_calls="$(grep -Ec "bl[[:space:]]+0x${guard_hex}([^[:xdigit:]]|$)" "${disasm}" || true)"
+atexit_calls="$(grep -Ec "bl[[:space:]]+0x${atexit_hex}([^[:xdigit:]]|$)" "${disasm}" || true)"
 [[ "${guard_calls}" -ge 1 && "${atexit_calls}" -ge 1 ]] ||
   fail "rime_lua_initialize lacks the function-local-static guard sequence \
 (guard_calls=${guard_calls}, atexit_calls=${atexit_calls}); rebuild with \

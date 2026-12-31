@@ -511,13 +511,14 @@ struct SettingsDataCoordinatorTests {
       let settings = try makeBundleFixture(at: fixtureRoot, productName: productName)
       try makeDirectory(fixtureRoot)
       try verifyCoreThemeDeployment(in: fixtureRoot)
-      try makeRegistryFixture(registry)
+      try SettingsRegistryFixture.makeRegistryFixture(registry)
       do {
         _ = try registry.runtimeSnapshot()
       } catch {
         fail("data registry runtime fixture is invalid: \(error)")
       }
       try makeDirectory(live)
+      try await verifySettingsModelLifecycle(fixtureRoot: fixtureRoot, bundle: settings, registry: registry)
       try "# fixture\n".write(
         to: live.appending(path: "user.yaml"),
         atomically: true,
@@ -549,6 +550,7 @@ struct SettingsDataCoordinatorTests {
       let sourceHash = try sha256(database)
 
       let requestOrder = RequestOrderHarness()
+      let forcePersonalRollback = fixtureRoot.appending(path: "force-personal-rollback")
       let transactionRequester = FixtureTransactionRequester { request, timeout, _ in
         requestOrder.recordRequest(request, timeout: timeout)
         let isTransactionTerminal =
@@ -596,6 +598,12 @@ struct SettingsDataCoordinatorTests {
         case .activate:
           guard let candidate = request.candidate, swap(live, candidate) else {
             return reply(.failed, "fixture swap failed", request: request)
+          }
+          if FileManager.default.fileExists(atPath: forcePersonalRollback.path) {
+            guard swap(live, candidate) else {
+              return reply(.failed, "fixture rollback failed", request: request)
+            }
+            return reply(.rolledBack, "fixture rolled back personal data", request: request)
           }
           return reply(.activated, "fixture activated", request: request)
         case .activateLanguage:
@@ -999,6 +1007,7 @@ struct SettingsDataCoordinatorTests {
         legacyCandidate.recognizedLearningDictionaryCount == 2
       else { fail("combined legacy inspection summary is incomplete") }
       let legacyResult = try await coordinator.run(.importLegacy(legacyCandidate))
+      guard let legacyPersonal = legacyResult.personalSnapshot else { fail("missing legacyPersonal snapshot") }
       try verifyLegacyResult(
         legacyResult,
         live: live,
@@ -1039,7 +1048,7 @@ struct SettingsDataCoordinatorTests {
         fail("stale personal revision was accepted")
       } catch SettingsDataCoordinator.Failure.staleRevision {
         let unchanged = try LinnetPersonalDataStore.snapshot(from: live)
-        guard unchanged.revision == legacyResult.personalSnapshot.revision else {
+        guard unchanged.revision == legacyPersonal.revision else {
           fail("stale personal apply changed live data")
         }
       }
@@ -1049,11 +1058,12 @@ struct SettingsDataCoordinatorTests {
         .applyConfiguration(
           personal: replacementPersonal,
           document: replacementDocument,
-          basePersonalRevision: legacyResult.personalSnapshot.revision,
+          basePersonalRevision: legacyPersonal.revision,
           baseDocumentRevision: replacementDocumentRevision
         ),
         progress: { update in applyPhases.record(update.phase) }
       )
+      guard let appliedPersonal = applyResult.personalSnapshot else { fail("missing appliedPersonal snapshot") }
       for (schema, expected) in originalLearning {
         try verifyRawDictionary(schema, expected: expected, directory: live, operation: "personal apply")
       }
@@ -1112,12 +1122,13 @@ struct SettingsDataCoordinatorTests {
       configurationDocument.shortcuts.smartComplete = nil
       let configurationResult = try await coordinator.run(
         .applyConfiguration(
-          personal: applyResult.personalSnapshot.data,
+          personal: appliedPersonal.data,
           document: configurationDocument,
-          basePersonalRevision: applyResult.personalSnapshot.revision,
+          basePersonalRevision: appliedPersonal.revision,
           baseDocumentRevision: appliedDocument.revision
         )
       )
+      guard let configuredPersonal = configurationResult.personalSnapshot else { fail("missing configuredPersonal snapshot") }
       let backupsAfterConfiguration = try LinnetBackupStore.listBackups(
         in: registry.backupsDirectory).count
       let requestsAfterConfiguration = requestOrder.currentRequestCount()
@@ -1126,7 +1137,7 @@ struct SettingsDataCoordinatorTests {
         requestOrder.currentSettingsPublications().dropFirst(publicationsBeforeConfiguration))
       guard case .submittedDraft(let configuredDocument) = configurationResult.documentEffect,
         configurationResult.backupDirectory == nil,
-        configurationResult.personalSnapshot.revision == applyResult.personalSnapshot.revision,
+        configuredPersonal.revision == appliedPersonal.revision,
         requestsAfterConfiguration == requestsBeforeConfiguration + 1,
         reloadsAfterConfiguration == reloadsBeforeConfiguration + 1,
         configurationPublications.count == 1,
@@ -1142,7 +1153,7 @@ struct SettingsDataCoordinatorTests {
         fail(
           "document-only settings did not use one configuration reload: "
             + "backup=\(configurationResult.backupDirectory?.path ?? "nil"), "
-            + "personal=\(configurationResult.personalSnapshot.revision == applyResult.personalSnapshot.revision), "
+            + "personal=\(configuredPersonal.revision == appliedPersonal.revision), "
             + "requests=\(requestsBeforeConfiguration)->\(requestsAfterConfiguration), "
             + "reloads=\(reloadsBeforeConfiguration)->\(reloadsAfterConfiguration), "
             + "backups=\(backupsBeforeConfiguration)->\(backupsAfterConfiguration)"
@@ -1193,9 +1204,9 @@ struct SettingsDataCoordinatorTests {
       do {
         _ = try await coordinator.run(
           .applyConfiguration(
-            personal: configurationResult.personalSnapshot.data,
+            personal: configuredPersonal.data,
             document: rejectedConfiguration,
-            basePersonalRevision: configurationResult.personalSnapshot.revision,
+            basePersonalRevision: configuredPersonal.revision,
             baseDocumentRevision: configuredDocument.revision
           )
         )
@@ -1247,9 +1258,9 @@ struct SettingsDataCoordinatorTests {
       do {
         _ = try await coordinator.run(
           .applyConfiguration(
-            personal: configurationResult.personalSnapshot.data,
+            personal: configuredPersonal.data,
             document: rejectedConfiguration,
-            basePersonalRevision: configurationResult.personalSnapshot.revision,
+            basePersonalRevision: configuredPersonal.revision,
             baseDocumentRevision: configuredDocument.revision
           )
         )
@@ -1306,10 +1317,11 @@ struct SettingsDataCoordinatorTests {
       let appearanceResult = try await coordinator.run(
         .publishAppearance(
           appearance: previewAppearance,
-          basePersonalRevision: applyResult.personalSnapshot.revision,
+          basePersonalRevision: appliedPersonal.revision,
           baseDocumentRevision: configuredDocument.revision
         )
       )
+      guard let appearancePersonal = appearanceResult.personalSnapshot else { fail("missing appearancePersonal snapshot") }
       let liveDocumentAfterAppearance = try LinnetSettingsDocumentStore.load(from: live)
       let appearancePublications = Array(
         requestOrder.currentSettingsPublications().dropFirst(publicationsBeforeAppearance))
@@ -1338,8 +1350,8 @@ struct SettingsDataCoordinatorTests {
       else {
         fail("live appearance publishing created a backup")
       }
-      guard appearanceResult.personalSnapshot.revision
-        == applyResult.personalSnapshot.revision
+      guard appearancePersonal.revision
+        == appliedPersonal.revision
       else { fail("live appearance publishing changed personal data") }
       guard liveDocumentAfterAppearance.appearance == expectedPreviewAppearance else {
         fail("live appearance publishing crossed a session-bound appearance field")
@@ -1406,7 +1418,7 @@ struct SettingsDataCoordinatorTests {
         _ = try await coordinator.run(
           .publishAppearance(
             appearance: staleAppearance,
-            basePersonalRevision: appearanceResult.personalSnapshot.revision,
+            basePersonalRevision: appearancePersonal.revision,
             baseDocumentRevision: appliedDocument.revision
           )
         )
@@ -1434,7 +1446,7 @@ struct SettingsDataCoordinatorTests {
         _ = try await coordinator.run(
           .publishAppearance(
             appearance: rejectedAppearance,
-            basePersonalRevision: appearanceResult.personalSnapshot.revision,
+            basePersonalRevision: appearancePersonal.revision,
             baseDocumentRevision: try LinnetSettingsDocumentStore.snapshot(from: live).revision
           )
         )
@@ -1470,7 +1482,7 @@ struct SettingsDataCoordinatorTests {
         _ = try await coordinator.run(
           .publishAppearance(
             appearance: lostReplyAppearance,
-            basePersonalRevision: appearanceResult.personalSnapshot.revision,
+            basePersonalRevision: appearancePersonal.revision,
             baseDocumentRevision: try LinnetSettingsDocumentStore.snapshot(from: live).revision
           )
         )
@@ -1530,7 +1542,7 @@ struct SettingsDataCoordinatorTests {
         _ = try await coordinator.run(
           .publishAppearance(
             appearance: lostReplyAppearance,
-            basePersonalRevision: appearanceResult.personalSnapshot.revision,
+            basePersonalRevision: appearancePersonal.revision,
             baseDocumentRevision: try LinnetSettingsDocumentStore.snapshot(from: live).revision
           )
         )
@@ -1550,7 +1562,7 @@ struct SettingsDataCoordinatorTests {
       _ = try await coordinator.run(
         .publishAppearance(
           appearance: pageSizeDraft,
-          basePersonalRevision: appearanceResult.personalSnapshot.revision,
+          basePersonalRevision: appearancePersonal.revision,
           baseDocumentRevision: try LinnetSettingsDocumentStore.snapshot(from: live).revision
         )
       )
@@ -1570,9 +1582,9 @@ struct SettingsDataCoordinatorTests {
       let fullApply = Task {
         try await coordinator.run(
           .applyConfiguration(
-            personal: appearanceResult.personalSnapshot.data,
+            personal: appearancePersonal.data,
             document: transactionalDocument,
-            basePersonalRevision: appearanceResult.personalSnapshot.revision,
+            basePersonalRevision: appearancePersonal.revision,
             baseDocumentRevision: concurrentBaseDocumentRevision
           )
         )
@@ -1586,9 +1598,9 @@ struct SettingsDataCoordinatorTests {
       let staleSecondFullApply = Task {
         try await concurrentSettingsCoordinator.run(
           .applyConfiguration(
-            personal: appearanceResult.personalSnapshot.data,
+            personal: appearancePersonal.data,
             document: staleSecondDocument,
-            basePersonalRevision: appearanceResult.personalSnapshot.revision,
+            basePersonalRevision: appearancePersonal.revision,
             baseDocumentRevision: concurrentBaseDocumentRevision
           )
         )
@@ -1605,7 +1617,7 @@ struct SettingsDataCoordinatorTests {
       _ = try await concurrentSettingsCoordinator.run(
         .publishAppearance(
           appearance: concurrentAppearance,
-          basePersonalRevision: appearanceResult.personalSnapshot.revision,
+          basePersonalRevision: appearancePersonal.revision,
           baseDocumentRevision: postApplyDocument.revision)
       )
       let liveAfterConcurrentApply = try LinnetSettingsDocumentStore.load(from: live)
@@ -1640,9 +1652,9 @@ struct SettingsDataCoordinatorTests {
       reenabledDocument.input.chineseLearningPolicy = .enhanced
       _ = try await coordinator.run(
         .applyConfiguration(
-          personal: appearanceResult.personalSnapshot.data,
+          personal: appearancePersonal.data,
           document: reenabledDocument,
-          basePersonalRevision: appearanceResult.personalSnapshot.revision,
+          basePersonalRevision: appearancePersonal.revision,
           baseDocumentRevision: try LinnetSettingsDocumentStore.snapshot(from: live).revision
         )
       )
@@ -1669,6 +1681,9 @@ struct SettingsDataCoordinatorTests {
 
       let diagnosticResult = try await coordinator.run(.diagnose)
       guard let diagnostics = diagnosticResult.diagnostics,
+        let records = diagnosticResult.backupRecords, !records.isEmpty,
+        records == (try LinnetBackupStore.listBackups(in: registry.backupsDirectory)),
+        diagnostics.document == (try LinnetSettingsDocumentStore.snapshot(from: live)),
         diagnostics.reachability == .running,
         diagnostics.runtime?.smartEnglishAvailable == true,
         diagnostics.runtime?.octagramAvailable == true,
@@ -1744,15 +1759,17 @@ struct SettingsDataCoordinatorTests {
       try fileManager.removeItem(at: replacementURL)
       let unselectedEnglish = try rawDictionaryState("linnet_en", directory: live)
       let firstImport = try await coordinator.run(
-        .importPortable(portableCandidate, baseRevision: applyResult.personalSnapshot.revision)
+        .importPortable(portableCandidate, baseRevision: appliedPersonal.revision)
       )
+      guard let firstPersonal = firstImport.personalSnapshot else { fail("missing firstPersonal snapshot") }
       try verifyPortableReplacement(live: live, fixtureRoot: fixtureRoot)
       try verifyRawDictionary(
         "linnet_en", expected: unselectedEnglish, directory: live, operation: "partial portable import")
       let secondImport = try await coordinator.run(
-        .importPortable(portableCandidate, baseRevision: firstImport.personalSnapshot.revision)
+        .importPortable(portableCandidate, baseRevision: firstPersonal.revision)
       )
-      guard firstImport.personalSnapshot.revision == secondImport.personalSnapshot.revision else {
+      guard let secondPersonal = secondImport.personalSnapshot else { fail("missing secondPersonal snapshot") }
+      guard firstPersonal.revision == secondPersonal.revision else {
         fail("repeated portable replacement was not idempotent")
       }
       try verifyPortableReplacement(live: live, fixtureRoot: fixtureRoot)
@@ -1769,7 +1786,7 @@ struct SettingsDataCoordinatorTests {
       ).write(to: chineseEnglishURL)
       let chineseEnglishCandidate = try await coordinator.inspectPortable(chineseEnglishURL)
       _ = try await coordinator.run(.importPortable(
-        chineseEnglishCandidate, baseRevision: secondImport.personalSnapshot.revision))
+        chineseEnglishCandidate, baseRevision: secondPersonal.revision))
       try verifyRawDictionary(
         "linnet_en", expected: unselectedEnglish, directory: live, operation: "import Chinese-mode English")
       let beforeClearChineseEnglish = try rawDictionaryState("linnet_zh_english", directory: live)
@@ -1789,7 +1806,7 @@ struct SettingsDataCoordinatorTests {
           "linnet_en", row: "hello\thello", directory: live, fixtureRoot: fixtureRoot
         ),
         try LinnetPersonalDataStore.snapshot(from: live).revision
-          == secondImport.personalSnapshot.revision
+          == secondPersonal.revision
       else {
         fail("clear Chinese did not preserve English and personal data")
       }
@@ -1799,6 +1816,7 @@ struct SettingsDataCoordinatorTests {
         options: .atomic
       )
       let restored = try await coordinator.run(.restoreBackup(clearBackup))
+      guard let restoredPersonal = restored.personalSnapshot else { fail("missing restoredPersonal snapshot") }
       try verifyRawDictionary(
         "linnet_zh_english", expected: beforeClearChineseEnglish, directory: live,
         operation: "restore Chinese-mode English")
@@ -1813,7 +1831,7 @@ struct SettingsDataCoordinatorTests {
         try exportContains(
           "linnet_en", row: "hello\thello", directory: live, fixtureRoot: fixtureRoot
         ),
-        restored.personalSnapshot.revision == secondImport.personalSnapshot.revision,
+        restoredPersonal.revision == secondPersonal.revision,
         case .externalReplacement(let restoredDocument) = restored.documentEffect,
         restoredDocument == (try LinnetSettingsDocumentStore.snapshot(from: live))
       else {
@@ -1830,12 +1848,18 @@ struct SettingsDataCoordinatorTests {
         try !exportContains(
           "linnet_en", row: "hello\thello", directory: live, fixtureRoot: fixtureRoot
         ),
-        clearBoth.personalSnapshot.revision == restored.personalSnapshot.revision
+        clearBoth.personalSnapshot?.revision == restoredPersonal.revision
       else {
         fail("clear both did not preserve personal data")
       }
 
       try await verifyLegacyBackupRestore(coordinator: coordinator, live: live, fixtureRoot: fixtureRoot)
+
+      let recoveryBackup = try await verifyPersonalRecovery(
+        coordinator: coordinator, registry: registry, fixtureRoot: fixtureRoot,
+        partialArchive: portableCandidate, forceRollback: forcePersonalRollback)
+      try await verifyRecoveryAtHistoryLimit(
+        bundle: settings, registry: registry, host: transactionRequester, source: recoveryBackup)
 
       // Two independent Settings actors can prepare different pack kinds from
       // the same live revision. Only the first may publish; the second must be
@@ -1940,7 +1964,7 @@ struct SettingsDataCoordinatorTests {
         path: "lts/2-\(ltsVersion)", directoryHint: .isDirectory)
       try makeDirectory(ltsRoot)
       try modelData.write(to: ltsRoot.appending(path: "wanxiang-lts-zh-hans.gram"))
-      let ltsPack = try writeLanguagePackManifest(
+      let ltsPack = try SettingsRegistryFixture.writeLanguagePackManifest(
         kind: .lts, version: ltsVersion, sequence: 2,
         directory: ltsRoot, files: ["wanxiang-lts-zh-hans.gram"])
       let languageActivation = try activationReplacing(ltsPack, registry: registry)
@@ -2046,7 +2070,7 @@ struct SettingsDataCoordinatorTests {
       ("restoreBackup", .restoreBackup(fixtureRoot), [.preflight, .pausing], .externalReplacement),
       ("removeBackupRecord", .removeBackupRecord(removal), [.preflight], .observed),
       ("clearLearning", .clearLearning([.chinese]), [.preflight, .pausing], .observed),
-      ("diagnose", .diagnose, [], .observed),
+      ("diagnose", .diagnose, [.preflight], .observed),
     ]
     for row in rows {
       guard SettingsDataCoordinator.personalEffect(for: row.operation) == row.effect else {
@@ -2211,57 +2235,9 @@ struct SettingsDataCoordinatorTests {
     for file in files {
       try Data("# \(version)\n".utf8).write(to: root.appending(path: file))
     }
-    return try writeLanguagePackManifest(
+    return try SettingsRegistryFixture.writeLanguagePackManifest(
       kind: kind, version: version, sequence: sequence,
       directory: root, files: files)
-  }
-
-  private static func writeLanguagePackManifest(
-    kind: LinnetPackContract.Kind,
-    version: String,
-    sequence: UInt64,
-    directory: URL,
-    files: [String]
-  ) throws -> LinnetDataRegistry.ActivePack {
-    let entries = try files.sorted().map { path in
-      let data = try Data(contentsOf: directory.appending(path: path))
-      return LinnetPackContract.FileEntry(
-        path: path, bytes: UInt64(data.count), sha256: LinnetPackContract.sha256(data))
-    }
-    let marker: Character = switch kind {
-    case .chinese: "a"
-    case .english: "b"
-    case .lts: "c"
-    case .extended: "d"
-    }
-    let contentSHA256 = String(repeating: marker, count: 64)
-    let requirements: [LinnetPackContract.Requirement] =
-      kind == .lts || kind == .extended ? [.init(kind: .chinese, dataABI: 1)] : []
-    let manifest = LinnetPackContract.Manifest(
-      format: LinnetPackContract.manifestFormat,
-      product: LinnetPackContract.productIdentifier,
-      packID: kind.packID,
-      kind: kind,
-      version: version,
-      sequence: sequence,
-      dataABI: 1,
-      minCore: "1.0.0",
-      contentSHA256: contentSHA256,
-      requires: requirements,
-      files: entries)
-    let manifestData = try LinnetPackContract.canonicalManifestData(manifest)
-    try manifestData.write(to: directory.appending(path: "manifest.json"), options: .atomic)
-    return LinnetDataRegistry.ActivePack(
-      packID: manifest.packID,
-      kind: kind,
-      version: version,
-      sequence: sequence,
-      dataABI: 1,
-      contentSHA256: contentSHA256,
-      minCore: manifest.minCore,
-      requirements: requirements,
-      relativePath: "Data/Packs/\(kind.rawValue)/\(sequence)-\(version)",
-      manifestSHA256: LinnetPackContract.sha256(manifestData))
   }
 
   private static func requireLanguageFailure(
@@ -2288,138 +2264,6 @@ struct SettingsDataCoordinatorTests {
       FileManager.default.fileExists(atPath: registry.userDataDirectory.path),
       FileManager.default.fileExists(atPath: registry.backupsDirectory.path)
     else { fail("cancel crossed its Transaction ownership boundary") }
-  }
-
-  private static func makeRegistryFixture(_ registry: LinnetDataRegistry) throws {
-    let plumRoot = URL(fileURLWithPath: "data/plum", isDirectory: true)
-    let plumBuild = ProcessInfo.processInfo.environment["LINNET_SETTINGS_TEST_PLUM_BUILD"]
-      .map { URL(fileURLWithPath: $0, isDirectory: true) }
-      ?? plumRoot.appending(path: "build", directoryHint: .isDirectory)
-    let active = registry.activeSharedDataDirectory
-    try makeDirectory(active)
-    for source in try FileManager.default.contentsOfDirectory(
-      at: plumRoot,
-      includingPropertiesForKeys: nil
-    ) where !["build", "wanxiang-lts-zh-hans.gram"].contains(source.lastPathComponent) {
-      try FileManager.default.copyItem(
-        at: source,
-        to: active.appending(path: source.lastPathComponent)
-      )
-    }
-    let activeBuild = active.appending(path: "build", directoryHint: .isDirectory)
-    try makeDirectory(activeBuild)
-    for artifact in try FileManager.default.contentsOfDirectory(
-      at: plumBuild,
-      includingPropertiesForKeys: nil
-    ) {
-      try FileManager.default.createSymbolicLink(
-        at: activeBuild.appending(path: artifact.lastPathComponent),
-        withDestinationURL: artifact.absoluteURL
-      )
-    }
-    // data/plum is the Complete source-build view. The Standard runtime fixture
-    // must consume the same explicit root as the Chinese pack projector; mixing
-    // the Complete root with a Standard pack makes deploy demand absent L3 data.
-    for file in [
-      "default.yaml", "linnet_en.schema.yaml", "linnet_zh.schema.yaml", "linnet_zh.dict.yaml",
-      "linnet_grammar_active.yaml",
-    ] {
-      let destination = active.appending(path: file)
-      try? FileManager.default.removeItem(at: destination)
-      try FileManager.default.copyItem(
-        at: URL(fileURLWithPath: "data/linnet/\(file)"),
-        to: destination
-      )
-    }
-    try FileManager.default.copyItem(
-      at: URL(fileURLWithPath: "data/opencc", isDirectory: true),
-      to: active.appending(path: "opencc", directoryHint: .isDirectory)
-    )
-    try FileManager.default.copyItem(
-      at: URL(fileURLWithPath: "data/squirrel.yaml"),
-      to: active.appending(path: "squirrel.yaml")
-    )
-    let chinesePack = registry.packsDirectory.appending(
-      path: "chinese/1-settings-tests", directoryHint: .isDirectory)
-    let englishPack = registry.packsDirectory.appending(
-      path: "english/1-settings-tests", directoryHint: .isDirectory)
-    let ltsPack = registry.packsDirectory.appending(
-      path: "lts/1-settings-tests", directoryHint: .isDirectory)
-    try makeDirectory(chinesePack)
-    try makeDirectory(englishPack)
-    try makeDirectory(ltsPack)
-    let extendedOnly = Set([
-      "linnet_zh_full.dict.yaml", "dicts/fangyan.dict.yaml",
-      "dicts/shici.dict.yaml", "dicts/legacy_names.dict.yaml",
-      "dicts/huaxue.dict.yaml", "dicts/mingren.dict.yaml",
-      "dicts/renming.dict.yaml", "dicts/taifeng.dict.yaml",
-      "dicts/wuzhong.dict.yaml", "dicts/yaopin.dict.yaml",
-      "dicts/yiren.dict.yaml", "dicts/yixue.dict.yaml",
-    ])
-    var chineseFiles: [String] = []
-    var englishFiles: [String] = []
-    guard let enumerator = FileManager.default.enumerator(
-      at: active,
-      includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
-    else { fail("cannot enumerate staged Registry fixture") }
-    let activePrefix = active.standardizedFileURL.path + "/"
-    for case let source as URL in enumerator {
-      let values = try source.resourceValues(
-        forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
-      if values.isDirectory == true && values.isSymbolicLink != true { continue }
-      let relative = String(source.standardizedFileURL.path.dropFirst(activePrefix.count))
-      if relative == "linnet_grammar_active.yaml" || extendedOnly.contains(relative) { continue }
-      let isEnglish = relative == "linnet.smart.db"
-        || relative == "linnet.english-data-manifest.json"
-        || relative == "linnet_english_entities.dict.yaml"
-        || relative.hasPrefix("linnet_en.")
-        || relative.hasPrefix("build/linnet_en.")
-      let destinationRoot = isEnglish ? englishPack : chinesePack
-      let destination = destinationRoot.appending(path: relative)
-      try makeDirectory(destination.deletingLastPathComponent())
-      try Data(contentsOf: source).write(to: destination)
-      if isEnglish { englishFiles.append(relative) } else { chineseFiles.append(relative) }
-    }
-    let ltsModel = ltsPack.appending(path: "wanxiang-lts-zh-hans.gram")
-    try Data("settings fixture\n".utf8).write(to: ltsModel)
-    let packs = try [
-      writeLanguagePackManifest(
-        kind: .chinese, version: "settings-tests", sequence: 1,
-        directory: chinesePack, files: chineseFiles),
-      writeLanguagePackManifest(
-        kind: .english, version: "settings-tests", sequence: 1,
-        directory: englishPack, files: englishFiles),
-      writeLanguagePackManifest(
-        kind: .lts, version: "settings-tests", sequence: 1,
-        directory: ltsPack, files: ["wanxiang-lts-zh-hans.gram"]),
-    ]
-    try FileManager.default.removeItem(at: active)
-    try makeDirectory(active.appending(path: "build", directoryHint: .isDirectory))
-    for (root, files) in [
-      (chinesePack, chineseFiles), (englishPack, englishFiles),
-      (ltsPack, ["wanxiang-lts-zh-hans.gram"]),
-    ] {
-      for relative in files where relative != "linnet_zh.dict.yaml" {
-        let projection = active.appending(path: relative)
-        try makeDirectory(projection.deletingLastPathComponent())
-        try FileManager.default.createSymbolicLink(
-          at: projection, withDestinationURL: root.appending(path: relative))
-      }
-    }
-    try FileManager.default.createSymbolicLink(
-      at: active.appending(path: "linnet_zh.dict.yaml"),
-      withDestinationURL: chinesePack.appending(path: "linnet_zh.dict.yaml"))
-    try Data("grammar:\n  language: wanxiang-lts-zh-hans\n".utf8).write(
-      to: active.appending(path: "linnet_grammar_active.yaml"))
-    let state = LinnetDataRegistry.ActiveState(
-      format: LinnetDataRegistry.stateFormat,
-      edition: .standard,
-      generation: 1,
-      activeView: "Runtime/Active",
-      packs: packs
-    )
-    try JSONEncoder().encode(state).write(
-      to: active.appending(path: "activation.json"), options: .atomic)
   }
 
   private static func verifyCoreThemeDeployment(in root: URL) throws {
@@ -2625,13 +2469,154 @@ struct SettingsDataCoordinatorTests {
       try encoder.encode(manifest).write(to: backup.appending(path: "manifest.json"))
       let result = try await coordinator.run(.restoreBackup(backup))
       guard try LinnetBackupStore.verifyBackup(at: backup) == manifest,
-        result.personalSnapshot.data.customWords.map(\.value)
+        result.personalSnapshot?.data.customWords.map(\.value)
           == (try LinnetPersonalDataStore.load(from: stable)).customWords.map(\.value),
         try exportContains("linnet_zh", row: "你好\tni hao", directory: live, fixtureRoot: fixtureRoot),
         try exportContains("linnet_en", row: "hello\thello", directory: live, fixtureRoot: fixtureRoot)
       else { fail("shipped v\(version) backup restore lost stable/learning data or rewrote its source") }
       print("Legacy backup v\(version) native restore: PASS")
     }
+  }
+
+  private static func verifyNihaoVisibility(_ visible: Bool, live: URL, shared: URL) throws {
+    let api = rime_get_api_stdbool().pointee
+    shared.path.withCString { sharedPath in
+      live.path.withCString { userPath in
+        shared.appending(path: "build").path.withCString { prebuiltPath in
+          live.appending(path: "build").path.withCString { stagingPath in
+            var traits = RimeTraits()
+            traits.data_size = Int32(MemoryLayout<RimeTraits>.size - MemoryLayout<Int32>.size)
+            traits.shared_data_dir = sharedPath
+            traits.user_data_dir = userPath
+            traits.prebuilt_data_dir = prebuiltPath
+            traits.staging_dir = stagingPath
+            traits.min_log_level = 3
+            api.setup(&traits)
+          }
+        }
+      }
+    }
+    api.initialize(nil)
+    defer { api.finalize() }
+    // The fixture Host swaps the candidate. A real Host also deploys the patch.
+    if api.start_maintenance(false) { api.join_maintenance_thread() }
+    let session = api.create_session()
+    guard session != 0 else { fail("native fixture did not create a session") }
+    defer { _ = api.destroy_session(session) }
+    guard "linnet_zh_pinyin".withCString({ api.select_schema(session, $0) }),
+      "nihao".withCString({ api.simulate_key_sequence(session, $0) })
+    else { fail("native fixture did not handle nihao") }
+    var context = RimeContext_stdbool()
+    context.data_size = Int32(MemoryLayout<RimeContext_stdbool>.size - MemoryLayout<Int32>.size)
+    guard api.get_context(session, &context) else { fail("native fixture did not get context") }
+    defer { _ = api.free_context(&context) }
+    let candidates = (0..<Int(context.menu.num_candidates)).compactMap { index in
+      context.menu.candidates.map { String(cString: $0[index].text) }
+    }
+    guard context.composition.length > 0, candidates.contains("你好") == visible else {
+      fail("native full pinyin expected 你好 visible=\(visible); candidates=\(candidates)")
+    }
+  }
+
+  private static func verifyPersonalRecovery(
+    coordinator: SettingsDataCoordinator,
+    registry: LinnetDataRegistry,
+    fixtureRoot: URL,
+    partialArchive: SettingsDataCoordinator.PortableImportCandidate,
+    forceRollback: URL
+  ) async throws -> URL {
+    let live = registry.userDataDirectory
+    let shared = registry.activeSharedDataDirectory
+    try verifyNihaoVisibility(true, live: live, shared: shared)
+    let document = try LinnetSettingsDocumentStore.snapshot(from: live)
+    var personal = try LinnetPersonalDataStore.snapshot(from: live)
+    // A canonical-equivalence rewrite must change both the source and the
+    // actual native database, even when Swift String equality says otherwise.
+    for value in ["Caf\u{00e9}", "Cafe\u{0301}"] {
+      let data = LinnetPersonalData(
+        customWords: [.init(value: value, code: "kafei")],
+        disabledWords: ["你好"],
+        expansions: [.init(value: value, trigger: "x;cafe")])
+      let applied = try await coordinator.run(.applyConfiguration(
+        personal: data, document: document.document,
+        basePersonalRevision: personal.revision, baseDocumentRevision: document.revision))
+      guard let saved = applied.personalSnapshot, saved.revision != personal.revision else {
+        fail("equivalent Unicode payload was not persisted")
+      }
+      personal = saved
+      for (table, key) in [("linnet_custom_words", "kafei"), ("linnet_text_expander", "x;cafe")] {
+        let output = fixtureRoot.appending(path: "unicode-\(table)-\(UUID().uuidString).txt")
+        try runDictionaryTool(["--export", table, output.path], directory: live)
+        guard try Data(contentsOf: output).range(of: Data("\(value)\t\(key)\t".utf8)) != nil else {
+          fail("native \(table) did not rebuild for the exact saved bytes")
+        }
+      }
+    }
+    try verifyNihaoVisibility(false, live: live, shared: shared)
+    let chinese = try rawDictionaryState("linnet_zh", directory: live)
+    let english = try rawDictionaryState("linnet_en", directory: live)
+    let clear = try await coordinator.run(.clearLearning([.english]))
+    guard let source = clear.backupDirectory, clear.personalSnapshot?.revision == personal.revision,
+      try !exportContains("linnet_en", row: "hello\thello", directory: live, fixtureRoot: fixtureRoot)
+    else { fail("clear with disabled conversion changed settings or failed") }
+    try verifyRawDictionary("linnet_zh", expected: chinese, directory: live, operation: "clear English")
+    let manifest = try LinnetBackupStore.verifyBackup(at: source)
+    let damaged = Data("invalid row without a code\n".utf8)
+    let file = live.appending(path: LinnetPersonalDataStore.customWordsFile)
+    try damaged.write(to: file, options: .atomic)
+    do {
+      _ = try await coordinator.run(.diagnose)
+      fail("diagnose accepted unreadable personal data")
+    } catch is SettingsDataCoordinator.DiagnosticPersonalDataError {}
+    do {
+      _ = try await coordinator.run(.importPortable(partialArchive, baseRevision: nil))
+      fail("partial archive overwrote an unreadable source")
+    } catch SettingsDataCoordinator.Failure.invalidOperation {}
+
+    func verifyRecovery(_ operation: SettingsDataCoordinator.DataOperation) async throws {
+      try Data().write(to: forceRollback)
+      do {
+        _ = try await coordinator.run(operation)
+        fail("recovery reported success after Host rollback")
+      } catch SettingsDataCoordinator.Failure.requestFailed(.activationRolledBack) {
+        guard try Data(contentsOf: file) == damaged else { fail("rollback lost damaged bytes") }
+      }
+      try FileManager.default.removeItem(at: forceRollback)
+      let restored = try await coordinator.run(operation)
+      guard let raw = restored.backupDirectory,
+        try Data(contentsOf: raw.appending(path: "unreadable-source").appending(path: file.lastPathComponent)) == damaged,
+        restored.personalSnapshot?.revision == personal.revision,
+        try LinnetPersonalDataStore.snapshot(from: live).revision == personal.revision,
+        try LinnetSettingsDocumentStore.snapshot(from: live) == document,
+        try LinnetBackupStore.verifyBackup(at: source) == manifest,
+        try LinnetBackupStore.listBackups(in: registry.backupsDirectory)
+          .contains(where: { $0.backupDirectory == raw && $0.state == .incomplete })
+      else { fail("recovery lost the original bytes, settings or verified backup") }
+      try verifyRawDictionary("linnet_zh", expected: chinese, directory: live, operation: "recovery")
+      try verifyRawDictionary("linnet_en", expected: english, directory: live, operation: "recovery")
+    }
+    try await verifyRecovery(.restoreBackup(source))
+    let portable = fixtureRoot.appending(path: "repair.linnet-data")
+    let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
+    try LinnetBackupStore.encodePortable(
+      personalData: personal.data, learning: [:],
+      categories: [.customWords, .disabledWords, .textExpander],
+      createdAt: timestamp, appVersion: "1.0.0", dataVersion: "fixture"
+    ).write(to: portable)
+    try damaged.write(to: file, options: .atomic)
+    let candidate = try await coordinator.inspectPortable(portable)
+    guard candidate.archive.createdAt == timestamp, candidate.archive.coversAllPersonalData,
+      try Data(contentsOf: file) == damaged
+    else { fail("archive inspection changed personal data or lost creation time") }
+    let operation = SettingsDataCoordinator.DataOperation.importPortable(candidate, baseRevision: nil)
+    try await verifyRecovery(operation)
+    do {
+      _ = try await coordinator.run(operation)
+      fail("revision-free import overwrote a readable source")
+    } catch SettingsDataCoordinator.Failure.staleRevision {}
+    try verifyNihaoVisibility(false, live: live, shared: shared)
+    print("Personal recovery, disabled conversion and native Unicode rewrite: PASS")
+    return source
   }
 
   // The native backup codec preserves the database clock and complete c/d/t

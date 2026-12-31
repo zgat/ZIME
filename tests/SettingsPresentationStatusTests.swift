@@ -109,6 +109,20 @@ struct SettingsPresentationStatusTests {
       chinese
     )
     expect(
+      .operationFailed(.archiveUnreadable),
+      en: "Cannot read or verify this archive. Check the file or choose another one.",
+      zh: "无法读取或验证此归档。请检查文件或选择其他归档。",
+      english,
+      chinese
+    )
+    expect(
+      .operationFailed(.recoveryFailed),
+      en: "Could not restore this backup. Verify the backup and try again.",
+      zh: "无法从该备份恢复数据。请检查备份后重试。",
+      english,
+      chinese
+    )
+    expect(
       .operationFailed(.timedOut),
       en: "The input method did not reply in time.",
       zh: "输入法未在规定时间内响应。",
@@ -232,7 +246,7 @@ struct SettingsPresentationStatusTests {
       .diagnosticsUnreachable,
       severity: .warning,
       systemImage: "exclamationmark.triangle",
-      accessibilityLabel: "Warning: The input runtime is unreachable. Enable and select Linnet, then refresh.",
+      accessibilityLabel: "Warning: The input runtime is unreachable. Enable and select ZIME, then refresh.",
       locale: english
     )
     expect(

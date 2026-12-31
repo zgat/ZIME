@@ -164,7 +164,7 @@ struct PersonalDataStoreTests {
         in: .init(
           customWords: [], disabledWordRows: [invalidDisabledWord], expansions: [])
       )
-      let duplicateCustom = LinnetPersonalData.CustomWord(value: "Other", code: "rime duo")
+      let duplicateCustom = LinnetPersonalData.CustomWord(value: " Linnet ", code: " RIME DUO ")
       expectIssue(
         .init(location: .customWord(duplicateCustom.id, .code), reason: .duplicate),
         in: .init(
@@ -277,9 +277,31 @@ struct PersonalDataStoreTests {
         in: directory.appending(path: "bounded-stream", directoryHint: .isDirectory)
       )
       try testTableIdentity(in: directory.appending(path: "table-identity", directoryHint: .isDirectory))
+      try testHomophonesAndSpacing(in: directory.appending(path: "homophones", directoryHint: .isDirectory))
       print("PersonalDataStoreTests: PASS")
     } catch {
       fail("unexpected error: \(error)")
+    }
+  }
+
+  private static func testHomophonesAndSpacing(in directory: URL) throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let expected = ["  TODO", "Best regards, ", "　段落　"]
+    let input = LinnetPersonalData(
+      customWords: [.init(value: "银行", code: "YIN HANG"), .init(value: "银航", code: "yin hang")],
+      disabledWords: [],
+      expansions: expected.enumerated().map { .init(value: $1, trigger: " x;test\($0) ") })
+    try LinnetPersonalDataStore.writePersonalFiles(input, to: directory)
+    let loaded = try LinnetPersonalDataStore.load(from: directory)
+    guard loaded.customWords.map(\.value) == ["银行", "银航"],
+      loaded.customWords.allSatisfy({ $0.code == "yin hang" }),
+      loaded.expansions.map(\.value) == expected,
+      loaded.expansions.map(\.trigger) == ["x;test0", "x;test1", "x;test2"]
+    else { fail("saving homophones or text with spaces changed personal data") }
+    for (text, reason) in [("  ", LinnetPersonalDataValidation.Reason.missing), ("\t", .invalid)] {
+      let invalid = LinnetPersonalData.Expansion(value: text, trigger: "x;test")
+      expectIssue(.init(location: .expansion(invalid.id, .value), reason: reason),
+        in: .init(customWords: [], disabledWords: [], expansions: [invalid]))
     }
   }
 

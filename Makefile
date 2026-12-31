@@ -44,6 +44,10 @@ LINNET_DATA_REGISTRY_SOURCES = sources/LinnetPackContract.swift \
 	sources/LinnetDataRegistryStorage.swift
 LINNET_PACK_TOOL = build/linnet-pack
 ZIME_INSTALL_HELPER = build/zime-install-helper
+ZIME_INSTALL_SOURCES = $(LINNET_DATA_REGISTRY_SOURCES) \
+	sources/LinnetSettings/SettingsContract.swift \
+	sources/LinnetSettings/LinnetSettingsTransactionIPC.swift \
+	sources/ZIMEInstallTransaction.swift tools/ZIMEInstallHelper.swift tools/ZIMEInstallMain.swift
 LINNET_PACK_TOOL_SOURCES = $(LINNET_DATA_REGISTRY_SOURCES) \
 	sources/LinnetSettings/LinnetSettingsMutationLease.swift \
 	tools/LinnetDataCatalogBuilder.swift \
@@ -171,10 +175,10 @@ input-source-registration-inspector: $(INPUT_SOURCE_REGISTRATION_INSPECTOR)
 .PHONY: zime-install-helper
 zime-install-helper: $(ZIME_INSTALL_HELPER)
 
-$(ZIME_INSTALL_HELPER): $(LINNET_DATA_REGISTRY_SOURCES) sources/ZIMEInstallTransaction.swift tools/ZIMEInstallHelper.swift tools/ZIMEInstallMain.swift
+$(ZIME_INSTALL_HELPER): $(ZIME_INSTALL_SOURCES)
 	@mkdir -p $(@D)
 	$(SWIFTC) -O -warnings-as-errors -module-cache-path build/swift-module-cache -sdk "$(MACOS_SDK)" -target arm64-apple-macosx13.0 -framework AppKit -framework Carbon \
-		$(LINNET_DATA_REGISTRY_SOURCES) sources/ZIMEInstallTransaction.swift tools/ZIMEInstallHelper.swift tools/ZIMEInstallMain.swift -o $@
+		$(ZIME_INSTALL_SOURCES) -o $@
 	/usr/bin/codesign --force --sign - --timestamp=none $@
 
 $(ENGLISH_DATA_GENERATOR): $(ENGLISH_DATA_GENERATOR_SOURCES)

@@ -88,6 +88,7 @@ final class SettingsWindowCloseCoordinator: NSObject, NSWindowDelegate {
     guard let model else {
       return forwardedDelegate?.windowShouldClose?(sender) ?? true
     }
+    if model.cancelArchiveInspection() { return false }
     if model.operationActive {
       NSSound.beep()
       return false

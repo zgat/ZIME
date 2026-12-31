@@ -2,6 +2,23 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct SettingsActiveOperation: Equatable {
+  let kind: SettingsOperationKind
+  var phase: SettingsOperationPhase
+  var cancellationAvailable: Bool
+  var cancellationRequested: Bool
+
+  var cancellable: Bool { cancellationAvailable && !cancellationRequested }
+}
+
+enum SettingsLegacyImportState {
+  case unavailable
+  case checking
+  case none
+  case compatible(SettingsDataCoordinator.LegacyImportCandidate)
+  case failed
+}
+
 enum SettingsOutcomeAcceptance {
   case accepted, conflict, rejected
 }
@@ -19,12 +36,8 @@ extension SettingsModel {
     do {
       let personalSnapshot = try LinnetPersonalDataStore.snapshot(from: userDirectory)
       let documentSnapshot = try LinnetSettingsDocumentStore.snapshot(from: userDirectory)
-      let personal = configuration.observePersonal(personalSnapshot)
-      let document = configuration.observeDocument(documentSnapshot)
-      if personal == .conflict || document == .conflict { return .conflict }
-      if personal == .reloaded || document == .reloaded { return .reloaded }
-      if personal == .unchanged && document == .unchanged { return .unchanged }
-      return .ignored
+      return configuration.observeSources(
+        document: documentSnapshot, personal: personalSnapshot, servicesAvailable: dataServicesAvailable)
     } catch {
       configuration.markSourceUnreadable()
       logDiagnostic(error, context: "Personal data could not be reloaded")
@@ -60,8 +73,12 @@ extension SettingsModel {
     }
   }
 
-  func presentationFailure(_ error: Error) -> SettingsPresentationFailure {
-    if error is LinnetBackupStore.Failure { return .incrementalBackupFailed }
+  func presentationFailure(
+    _ error: Error, during operation: SettingsOperationKind? = nil
+  ) -> SettingsPresentationFailure {
+    if error is LinnetBackupStore.Failure {
+      return operation == .portableImport || operation == .restore ? .recoveryFailed : .incrementalBackupFailed
+    }
     guard let failure = error as? SettingsDataCoordinator.Failure else { return .unknown }
     return switch failure {
     case .unavailable: .unavailable
@@ -108,11 +125,29 @@ extension SettingsModel {
   }
 
   var displayedStatus: SettingsPresentationStatus {
-    switch configuration.readiness {
+    // A read failure protects the draft. It must not hide the result of a
+    // subsequent, explicitly requested recovery or its cancellation.
+    switch status {
+    case .operationProgress, .cancellingOperation, .operationCancelled, .operationFailed,
+      .backupRecordRemoved, .backupRecordRemovalFailed, .configurationConflict:
+      return status
+    default: break
+    }
+    return switch configuration.readiness {
     case .ready: status
     case .sourceUnreadable: .settingsLoadFailed
     case .servicesUnavailable: .operationFailed(.unavailable)
     }
+  }
+
+  var canReviewPortable: Bool {
+    dataServicesAvailable && !configuration.hasExternalConflict
+      && (configuration.canPersist || configuration.readiness == .sourceUnreadable)
+  }
+
+  func canImportPortable(_ candidate: SettingsDataCoordinator.PortableImportCandidate) -> Bool {
+    canReviewPortable && (configuration.canPersist ||
+      (configuration.documentBaseline != nil && candidate.archive.coversAllPersonalData))
   }
 
   var canRestoreBackup: Bool {
@@ -139,8 +174,10 @@ extension SettingsModel {
     }
   }
 
-  func addCustomWord() {
-    configuration.personalDraft.customWords.append(.init(value: "", code: ""))
+  func addCustomWord() -> UUID {
+    let row = LinnetPersonalData.CustomWord(value: "", code: "")
+    configuration.personalDraft.customWords.append(row)
+    return row.id
   }
 
   func customWordValueBinding(_ row: LinnetPersonalData.CustomWord) -> Binding<String> {
@@ -165,8 +202,10 @@ extension SettingsModel {
     configuration.personalDraft.customWords.removeAll { $0.id == wordID }
   }
 
-  func addDisabledWord() {
-    configuration.personalDraft.disabledWords.append(.init(value: ""))
+  func addDisabledWord() -> UUID {
+    let row = LinnetPersonalData.DisabledWord(value: "")
+    configuration.personalDraft.disabledWords.append(row)
+    return row.identifier
   }
 
   func disabledWordBinding(_ row: LinnetPersonalData.DisabledWord) -> Binding<String> {
@@ -182,8 +221,10 @@ extension SettingsModel {
     configuration.personalDraft.disabledWords.removeAll { $0.identifier == wordID }
   }
 
-  func addExpansion() {
-    configuration.personalDraft.expansions.append(.init(value: "", trigger: "x;"))
+  func addExpansion() -> UUID {
+    let row = LinnetPersonalData.Expansion(value: "", trigger: "x;")
+    configuration.personalDraft.expansions.append(row)
+    return row.id
   }
 
   func expansionValueBinding(_ row: LinnetPersonalData.Expansion) -> Binding<String> {
@@ -229,6 +270,9 @@ extension SettingsModel {
     guard let issue = personalValidation.firstIssue else { return nil }
     let chinese = locale.usesSimplifiedChineseSettingsCopy
     let location = personalValidationLocation(issue.location, chinese: chinese)
+    if issue.reason == .duplicate, case .customWord = issue.location {
+      return chinese ? "\(location)和词条均与另一行重复。" : "\(location) and value duplicate another row."
+    }
     let reason = switch issue.reason {
     case .missing: chinese ? "不能为空。" : "is required."
     case .invalid: chinese ? "格式无效。" : "has an invalid format."
@@ -328,6 +372,7 @@ extension SettingsModel {
     locale: Locale
   ) -> String {
     let chinese = locale.usesSimplifiedChineseSettingsCopy
+    let createdAt = archiveTime(candidate.archive.createdAt, locale: locale)
     let categories = candidate.categories.map { category in
       switch category {
       case .customWords: chinese ? "自定义词" : "Custom words"
@@ -338,13 +383,31 @@ extension SettingsModel {
       case .englishLearning: chinese ? "英文学习" : "English learning"
       }
     }.joined(separator: chinese ? "、" : ", ")
-    if chinese {
-      return "归档版本：应用 \(candidate.appVersion)，数据 \(candidate.dataVersion)。将替换："
-        + "\(categories)（共 \(candidate.recordCount) 条记录）；其他类别保持不变，操作前会自动备份。"
+    let summary = chinese
+      ? "归档创建于 \(createdAt)。应用版本 \(candidate.appVersion)，数据版本 \(candidate.dataVersion)。包含\(categories)，共 \(candidate.recordCount) 条记录。"
+      : "Created \(createdAt). App \(candidate.appVersion), data \(candidate.dataVersion). Includes \(categories) (\(candidate.recordCount) records). "
+    if configuration.readiness == .sourceUnreadable {
+      guard configuration.documentBaseline != nil else {
+        return summary + (chinese
+          ? "请先修复设置文件并刷新诊断，或从已验证的本机备份恢复。"
+          : "Repair the settings file and refresh diagnostics, or restore a verified local backup.")
+      }
+      guard candidate.archive.coversAllPersonalData else {
+        return summary + (chinese
+          ? "本机数据无法读取。请选择同时包含自定义词、禁用词和文本展开的归档。"
+          : "Local data is unreadable. Choose an archive with custom words, disabled words and Text Expander.")
+      }
+      return summary + (chinese
+        ? "将保留原始文件并替换所列类别。原始文件未经验证，无法直接用作恢复点。"
+        : "This replaces the listed categories. Original files will be kept as unverified copies.")
     }
-    return "Archive version: app \(candidate.appVersion), data \(candidate.dataVersion). "
-      + "Replace \(categories) (\(candidate.recordCount) records); preserve all other categories "
-      + "and back up the current state first."
+    return summary + (chinese
+      ? "将先自动备份，再替换所列类别，其他类别保持不变。"
+      : "A backup will be created before replacing the listed categories. Other categories stay unchanged.")
+  }
+
+  func archiveTime(_ date: Date, locale: Locale) -> String {
+    date.formatted(Date.FormatStyle(date: .long, time: .complete).locale(locale))
   }
 
   var legacyImportCandidate: SettingsDataCoordinator.LegacyImportCandidate? {

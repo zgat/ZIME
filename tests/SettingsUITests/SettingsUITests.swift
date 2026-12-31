@@ -269,6 +269,7 @@ final class SettingsUITests: XCTestCase {
     try clickCheckBox(
       "Prefer single characters in auxiliary-code lookup by default",
       in: app)
+    try clickCheckBox("Caps Lock also locks uppercase", in: app)
 
     for label in [
       "Show IPA pronunciation",
@@ -673,7 +674,17 @@ final class SettingsUITests: XCTestCase {
     let originalCount = fields.count
     let originalRemoveCount = removes.count
 
-    for _ in 0..<3 { add.click() }
+    for offset in 0..<3 {
+      try reveal(add, named: addLabel, in: app)
+      add.click()
+      let added = fields.element(boundBy: originalCount + offset)
+      XCTAssertTrue(added.waitForExistence(timeout: 3))
+      // Typing through the application must reach the new field without a click.
+      let typed = "entry\(offset)"
+      app.typeText(typed)
+      XCTAssertEqual(added.value as? String, typed, "Add did not focus \(fieldLabel)")
+      XCTAssertTrue(app.scrollViews["settings.page.scroll"].firstMatch.frame.contains(added.frame))
+    }
     XCTAssertEqual(fields.count, originalCount + 3)
 
     for offset in [1, 1, 0] {
@@ -694,7 +705,10 @@ final class SettingsUITests: XCTestCase {
     }
     XCTAssertEqual(fields.count, originalCount)
 
-    for _ in 0..<6 { add.click() }
+    for _ in 0..<6 {
+      try reveal(add, named: addLabel, in: app)
+      add.click()
+    }
     while removes.count > originalRemoveCount {
       let addedRow = removes.element(boundBy: originalRemoveCount)
       XCTAssertTrue(addedRow.waitForExistence(timeout: 3))

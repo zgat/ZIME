@@ -4,6 +4,7 @@ enum SettingsOperationKind: Equatable {
   case apply
   case legacy
   case portableExport
+  case archiveInspection
   case cloudBackup
   case portableImport
   case restore
@@ -32,6 +33,8 @@ enum SettingsPresentationFailure: Equatable {
   case hostBusy
   case deploymentFailed
   case incrementalBackupFailed
+  case archiveUnreadable
+  case recoveryFailed
   case appearanceRecoveryFailed
   case configurationRecoveryFailed
   case staleHostState
@@ -222,7 +225,7 @@ enum SettingsPresentationStatus: Equatable {
     case .diagnosticsRefreshed:
       pair = ("Privacy-safe diagnostics refreshed.", "已刷新隐私安全的诊断信息。")
     case .diagnosticsUnreachable:
-      pair = ("The input runtime is unreachable. Enable and select Linnet, then refresh.", "无法连接输入法运行时。请启用并切换到 Linnet 后刷新。")
+      pair = ("The input runtime is unreachable. Enable and select ZIME, then refresh.", "无法连接输入法运行时。请启用并切换到 ZIME 后刷新。")
     case .diagnosticsCopied:
       pair = ("Copied privacy-safe diagnostics.", "已复制隐私安全的诊断信息。")
     case .diagnosticsSaved:
@@ -408,6 +411,10 @@ private func failureText(_ failure: SettingsPresentationFailure) -> SettingsLoca
   case .timedOut: ("The input method did not reply in time.", "输入法未在规定时间内响应。")
   case .hostBusy: ("The input method is busy with another settings operation.", "输入法正在处理另一项设置操作。")
   case .deploymentFailed: ("The input method could not deploy the new configuration.", "输入法无法部署新配置。")
+  case .archiveUnreadable:
+    ("Cannot read or verify this archive. Check the file or choose another one.", "无法读取或验证此归档。请检查文件或选择其他归档。")
+  case .recoveryFailed:
+    ("Could not restore this backup. Verify the backup and try again.", "无法从该备份恢复数据。请检查备份后重试。")
   case .incrementalBackupFailed:
     (
       "The incremental backup could not be created. Existing settings and learning data were left unchanged.",
@@ -476,6 +483,7 @@ private func operationName(_ kind: SettingsOperationKind) -> SettingsLocalizedPa
   case .apply: ("Apply settings", "应用设置")
   case .legacy: ("Import existing data", "导入现有数据")
   case .portableExport: ("Export portable data", "导出迁移数据")
+  case .archiveInspection: ("Review archive", "检查归档")
   case .cloudBackup: ("Back up recovery data", "备份恢复数据")
   case .portableImport: ("Import portable data", "导入迁移数据")
   case .restore: ("Restore backup", "恢复备份")

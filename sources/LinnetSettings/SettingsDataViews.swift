@@ -160,7 +160,7 @@ extension DataTabView {
               Text(backupTitle(record.state).text(locale: locale))
                 .font(.callout.weight(.medium))
               if let createdAt = record.createdAt {
-                Text(verbatim: createdAt.formatted(date: .abbreviated, time: .standard))
+                Text(verbatim: model.archiveTime(createdAt, locale: locale))
                   .font(.caption).foregroundStyle(.secondary)
               } else {
                 Text("No completion timestamp")

@@ -93,7 +93,7 @@ actor SettingsDataCoordinator {
       categories: Set<LinnetBackupStore.Category>,
       destination: URL
     )
-    case importPortable(PortableImportCandidate, baseRevision: String)
+    case importPortable(PortableImportCandidate, baseRevision: String?)
     case restoreBackup(URL)
     case removeBackupRecord(LinnetBackupStore.BackupRecord)
     case clearLearning(Set<LearningDomain>)
@@ -106,7 +106,7 @@ actor SettingsDataCoordinator {
     let productName: String
     let appVersion: String
     let dataVersion: String
-    let settingsVersion: Int
+    let document: LinnetSettingsDocumentStore.Snapshot?
     let customWordCount: Int
     let disabledWordCount: Int
     let expansionCount: Int
@@ -125,7 +125,7 @@ actor SettingsDataCoordinator {
         "schemas=\(runtime.map { "\($0.availableSchemaCount)/\($0.requiredSchemaCount)" } ?? "unreachable")",
         "app_version=\(appVersion)",
         "data_version=\(dataVersion)",
-        "settings_version=\(settingsVersion)",
+        "settings_version=\(document.map { String($0.document.schemaVersion) } ?? "unreadable")",
         "personal_counts=custom:\(customWordCount),disabled:\(disabledWordCount),expansions:\(expansionCount)",
         "backups=verified:\(verifiedBackupCount),incomplete:\(incompleteBackupCount),corrupt:\(corruptBackupCount)"
       ].joined(separator: "\n")
@@ -134,21 +134,25 @@ actor SettingsDataCoordinator {
 
   struct Outcome: Sendable {
     let backupDirectory: URL?
-    let personalSnapshot: LinnetPersonalDataStore.Snapshot
+    // Only a history-only removal can succeed with an unreadable live source.
+    // Never substitute an empty draft or a synthetic revision in that case.
+    let personalSnapshot: LinnetPersonalDataStore.Snapshot?
     let personalEffect: PersonalEffect
     let documentEffect: DocumentEffect
     let importReport: HallelujahSubstitutionImporter.Report?
     let legacyImportedCount: Int
     let diagnostics: Diagnostics?
+    let backupRecords: [LinnetBackupStore.BackupRecord]?
 
     init(
       backupDirectory: URL?,
-      personalSnapshot: LinnetPersonalDataStore.Snapshot,
+      personalSnapshot: LinnetPersonalDataStore.Snapshot?,
       personalEffect: PersonalEffect,
       documentEffect: DocumentEffect,
       importReport: HallelujahSubstitutionImporter.Report?,
       legacyImportedCount: Int,
-      diagnostics: Diagnostics?
+      diagnostics: Diagnostics?,
+      backupRecords: [LinnetBackupStore.BackupRecord]? = nil
     ) {
       self.backupDirectory = backupDirectory
       self.personalSnapshot = personalSnapshot
@@ -157,6 +161,7 @@ actor SettingsDataCoordinator {
       self.importReport = importReport
       self.legacyImportedCount = legacyImportedCount
       self.diagnostics = diagnostics
+      self.backupRecords = backupRecords
     }
   }
 
@@ -214,7 +219,7 @@ actor SettingsDataCoordinator {
       legacyUserDirectory: RimeUserDataBridge.PreparedUserDirectory?
     )
     case export(Set<LinnetBackupStore.Category>, destination: URL)
-    case portable(LinnetBackupStore.PortableArchive, baseRevision: String)
+    case portable(LinnetBackupStore.PortableArchive, baseRevision: String?)
     case restore(URL, LinnetBackupStore.BackupManifest)
     case removeBackup(LinnetBackupStore.BackupRecord)
     case clear(Set<LearningDomain>)
@@ -313,11 +318,15 @@ extension SettingsDataCoordinator {
 
   func inspectPortable(_ source: URL) throws -> PortableImportCandidate {
     guard !Task.isCancelled else { throw Failure.cancelled }
-    let archive = try LinnetBackupStore.decodePortable(
-      LinnetBackupStore.readBoundedRegularFile(
-        source, limit: LinnetBackupStore.maximumPortableBytes
-      )
-    )
+    let archive: LinnetBackupStore.PortableArchive
+    do {
+      let data = try LinnetBackupStore.readBoundedRegularFile(
+        source, limit: LinnetBackupStore.maximumPortableBytes, checkingCancellation: true)
+      try Task.checkCancellation()
+      archive = try LinnetBackupStore.decodePortable(data)
+    } catch is CancellationError {
+      throw Failure.cancelled
+    }
     guard !Task.isCancelled else { throw Failure.cancelled }
     return PortableImportCandidate(
       categories: archive.categories.sorted { $0.rawValue < $1.rawValue },
@@ -440,7 +449,7 @@ extension SettingsDataCoordinator {
       (.publishAppearance, .preflight), (.publishAppearance, .staging),
       (.exportPortable, .preflight), (.exportPortable, .pausing),
       (.exportPortable, .snapshotting),
-      (.removeBackupRecord, .preflight):
+      (.removeBackupRecord, .preflight), (.diagnose, .preflight):
       cancellation = .available
     default:
       cancellation = .unavailable

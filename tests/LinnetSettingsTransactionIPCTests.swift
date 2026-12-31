@@ -51,6 +51,14 @@ private enum ConfigurationFixture {
   }
 }
 
+private enum HealthFixture {
+  static let running = LinnetSettingsContract.RuntimeHealth(
+    productIdentity: nil, state: .running, phase: .running, rimeVersion: "1.19.0",
+    smartEnglishAvailable: true, octagramAvailable: true,
+    availableSchemaCount: 2, requiredSchemaCount: 2,
+    activeTransactionID: nil, activeSettingsRevision: ConfigurationFixture.baseRevision)
+}
+
 @main
 struct LinnetSettingsTransactionIPCTests {
   static func main() async {
@@ -81,6 +89,7 @@ struct LinnetSettingsTransactionIPCTests {
       else { throw TestFailure.invalidInvocation }
       let invoked = DispatchSemaphore(value: 0)
       let invocation = LockedFlag()
+      let expectsHealthProbe = LockedFlag()
       let recoveryObservations = LockedRecoveryObservations()
       let liveDirectory = mode == "--serve-timeout-recovery"
         ? URL(fileURLWithPath: arguments[2], isDirectory: true) : nil
@@ -140,9 +149,12 @@ struct LinnetSettingsTransactionIPCTests {
             transactionID: request.transactionID, status: .paused,
             code: .runtimePaused, detail: "runtime paused", health: nil))
         } else if request.command == .diagnose {
+          // Report the fixture PID in the first reply. The installer's next
+          // connection must verify that PID against the kernel socket peer.
+          expectsHealthProbe.set()
           reply(.init(
             transactionID: request.transactionID, status: .running,
-            code: .diagnosticsReady, detail: "diagnostics ready", health: nil))
+            code: .diagnosticsReady, detail: String(getpid()), health: HealthFixture.running))
         } else if request.command == .reloadConfiguration {
           reply(.init(
             transactionID: request.transactionID, status: .activated,
@@ -197,6 +209,9 @@ struct LinnetSettingsTransactionIPCTests {
             + "(expired mixed read non-authoritative; stable recovery accepted)")
       } else if mode != "--serve-rejection" {
         guard invoked.wait(timeout: .now() + 5) == .success else {
+          throw TestFailure.handlerNotInvoked
+        }
+        if expectsHealthProbe.value, invoked.wait(timeout: .now() + 5) != .success {
           throw TestFailure.handlerNotInvoked
         }
         // Replies are serialized onto the Host queue after the handler returns.
@@ -295,8 +310,10 @@ struct LinnetSettingsTransactionIPCTests {
           guard terminal.transactionID == request.transactionID,
             terminal.status == .running,
             terminal.code == .diagnosticsReady,
+            let hostPID = pid_t(terminal.detail), hostPID > 0, hostPID != getpid(),
             progress.snapshot().isEmpty
           else { throw TestFailure.legitimateFlow }
+          try verifyHealthProbe(client, hostPID: hostPID)
           return
         }
         guard terminal.transactionID == request.transactionID,
@@ -307,6 +324,20 @@ struct LinnetSettingsTransactionIPCTests {
       } catch is LinnetSettingsTransactionIPC.Failure {
         guard expectsRejection else { throw TestFailure.legitimateFlow }
       }
+    }
+
+    private static func verifyHealthProbe(
+      _ client: LinnetSettingsTransactionIPC.Client, hostPID: pid_t
+    ) throws {
+      do {
+        _ = try client.runningHealth(pid: hostPID + 1, timeout: 2)
+        throw TestFailure.untrustedPeerAccepted
+      } catch LinnetSettingsTransactionIPC.Failure.unavailable {
+        // A successful probe on the same endpoint below rules out a dead listener.
+      }
+      guard try client.runningHealth(pid: hostPID, timeout: 2) == HealthFixture.running
+      else { throw TestFailure.legitimateFlow }
+      print("LinnetSettingsTransactionIPCTests: runningHealth Host PID PASS")
     }
 
     private static func runTimeoutRecovery(

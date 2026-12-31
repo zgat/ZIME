@@ -3,7 +3,7 @@ import Foundation
 
 @main
 struct LinnetBackupStoreTests {
-  static func main() {
+  static func main() async {
     let root = LinnetTestScratch.directory.appending(
       path: "LinnetBackupStoreTests-\(UUID().uuidString)",
       directoryHint: .isDirectory
@@ -13,6 +13,7 @@ struct LinnetBackupStoreTests {
       try makeDirectory(root)
       try testUnchangedWriters(root: root)
       try testCloneIsolation(root: root)
+      try await testUnreadableSourceAndCancellation(root: root.appending(path: "raw-recovery", directoryHint: .isDirectory))
       try testPortableCodec()
       try testModeLocalLearningCodec()
       try testCloudRecoveryArchive(root: root.appending(path: "cloud-recovery", directoryHint: .isDirectory))
@@ -129,6 +130,49 @@ struct LinnetBackupStoreTests {
       try LinnetBackupStore.cloneUserDictionaries(
         named: LinnetBackupStore.learningDirectories, from: source, to: restored)
     }
+  }
+
+  private static func testUnreadableSourceAndCancellation(root: URL) async throws {
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appending(path: "damaged", directoryHint: .isDirectory)
+    let saved = root.appending(path: "preserved", directoryHint: .isDirectory)
+    let rejected = root.appending(path: "rejected", directoryHint: .isDirectory)
+    for url in [source, saved, rejected] { try makeDirectory(url) }
+    let bytes = Data([0xff, 0x09, 0x0a])
+    let table = LinnetPersonalDataStore.customWordsFile
+    let legacy = LinnetPersonalDataStore.legacyUserSettingsFile
+    try bytes.write(to: source.appending(path: table))
+    try Data("invalid: legacy\n".utf8).write(to: source.appending(path: legacy))
+    try LinnetBackupStore.preserveStableSources(from: source, to: saved)
+    let copied = saved.appending(path: table)
+    guard try Set(FileManager.default.contentsOfDirectory(atPath: saved.path)) == [table, legacy],
+      try Data(contentsOf: copied) == bytes,
+      try Data(contentsOf: saved.appending(path: legacy)) == Data("invalid: legacy\n".utf8)
+    else { fail("raw recovery synthesized files or replaced unreadable content") }
+    let link = source.appending(path: LinnetPersonalDataStore.expansionsFile)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: copied)
+    expectFailure(.unsafeArtifact(link.lastPathComponent)) {
+      try LinnetBackupStore.preserveStableSources(from: source, to: rejected)
+    }
+
+    try await Task.detached {
+      withUnsafeCurrentTask { $0?.cancel() }
+      do {
+        _ = try LinnetBackupStore.listBackups(in: saved)
+        fail("cancelled history scan returned partial results")
+      } catch is CancellationError {}
+      do {
+        _ = try LinnetBackupStore.sha256(copied, expectedBytes: bytes.count, checkingCancellation: true)
+        fail("cancelled history verification still processed file content")
+      } catch is CancellationError {}
+      do {
+        _ = try LinnetBackupStore.readBoundedRegularFile(copied, limit: bytes.count, checkingCancellation: true)
+        fail("cancelled archive inspection still read file contents")
+      } catch is CancellationError {}
+      guard try LinnetBackupStore.sha256(copied, expectedBytes: bytes.count, checkingCancellation: false)
+        == LinnetBackupStore.sha256(bytes)
+      else { fail("a cancelled review interrupted transaction-owned verification") }
+    }.value
   }
 
   private static func testCloudRecoveryArchive(root: URL) throws {
@@ -300,6 +344,10 @@ struct LinnetBackupStoreTests {
     }
 
     let archive = try LinnetBackupStore.decodePortable(encoded)
+    guard !archive.coversAllPersonalData else { fail("partial archive claimed full recovery") }
+    expectFailure(.invalidCategory("incomplete personal recovery")) {
+      _ = try LinnetBackupStore.replacement(currentPersonalData: nil, archive: archive)
+    }
     let currentPersonal = LinnetPersonalData(
       customWords: [.init(value: "Old", code: "old")],
       disabledWords: ["keep-disabled"],

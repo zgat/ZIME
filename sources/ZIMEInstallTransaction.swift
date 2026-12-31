@@ -60,6 +60,7 @@ struct ZIMEInstallTransaction {
            validateData: (URL) throws -> Void,
            quiesce: () throws -> Void,
            assertQuiescent: () throws -> Void,
+           restoreHost: () throws -> Void = {},
            after: (Step) throws -> Void = { _ in }) throws -> Result {
     try validateSources(sourceApp: sourceApp, sourceData: sourceData, validateApp: validateApp, validateData: validateData)
     try createDirectory(dataRoot)
@@ -80,54 +81,76 @@ struct ZIMEInstallTransaction {
     try validateApp(stagedApp)
     let targetDigest = try LinnetDirectoryDelta.digest(stagedApp)
     try stageData(sourceData, in: backup, validateData: validateData)
-    try quiesce()
-    try assertQuiescent()
-    let userDigest = try snapshotUserData(in: backup)
     let oldDigest = existed ? try LinnetDirectoryDelta.digest(installed) : nil
     let oldInode = existed ? try fileManager.attributesOfItem(atPath: installed.path)[.systemFileNumber] as? NSNumber : nil
     let marker = backup.appendingPathComponent("in-progress")
-    try Data("ZIME installation in progress; retain this directory for recovery.\n".utf8)
-      .write(to: marker, options: .atomic)
-    var undo: [() throws -> Void] = []
-    do {
-      if sourceData != nil {
-        for (name, step) in [("Data", Step.data), ("Runtime", Step.runtime)] {
-          try assertQuiescent()
-          let current = dataRoot.appendingPathComponent(name)
-          let staged = backup.appendingPathComponent(name)
-          if Self.exists(current) {
-            try Self.swap(current, staged)
-            undo.append { try Self.swap(current, staged) }
-          } else {
-            try fileManager.moveItem(at: staged, to: current)
-            undo.append { try fileManager.moveItem(at: current, to: staged) }
-          }
-          try after(step)
-        }
-      }
+    func publish() throws -> Result {
+      try quiesce()
       try assertQuiescent()
-      if let oldDigest {
-        try LinnetDirectoryDelta.exchangeApp(installed: installed, staged: stagedApp,
-          baseSHA256: oldDigest, targetSHA256: targetDigest)
-        undo.append {
+      let userDigest = try snapshotUserData(in: backup)
+      try Data("ZIME installation in progress; retain this directory for recovery.\n".utf8)
+        .write(to: marker, options: .atomic)
+      var undo: [() throws -> Void] = []
+      do {
+        if sourceData != nil {
+          for (name, step) in [("Data", Step.data), ("Runtime", Step.runtime)] {
+            try assertQuiescent()
+            let current = dataRoot.appendingPathComponent(name)
+            let staged = backup.appendingPathComponent(name)
+            if Self.exists(current) {
+              try Self.swap(current, staged)
+              undo.append { try Self.swap(current, staged) }
+            } else {
+              try fileManager.moveItem(at: staged, to: current)
+              undo.append { try fileManager.moveItem(at: current, to: staged) }
+            }
+            try after(step)
+          }
+        }
+        try assertQuiescent()
+        if let oldDigest {
           try LinnetDirectoryDelta.exchangeApp(installed: installed, staged: stagedApp,
             baseSHA256: oldDigest, targetSHA256: targetDigest)
+          undo.append {
+            try LinnetDirectoryDelta.exchangeApp(installed: installed, staged: stagedApp,
+              baseSHA256: oldDigest, targetSHA256: targetDigest)
+          }
+        } else {
+          try fileManager.moveItem(at: stagedApp, to: installed)
+          undo.append { try fileManager.moveItem(at: installed, to: stagedApp) }
         }
-      } else {
-        try fileManager.moveItem(at: stagedApp, to: installed)
-        undo.append { try fileManager.moveItem(at: installed, to: stagedApp) }
+        try after(.app)
+        try verifyPublication(targetDigest: targetDigest, oldInode: oldInode, userDigest: userDigest,
+          validateApp: validateApp, validateData: validateData)
+        try assertQuiescent()
+        try after(.verified)
+        try fileManager.removeItem(at: marker)
+        return Result(backup: backup, firstInstall: !existed)
+      } catch {
+        try rollback(undo, backup: backup, marker: marker, original: error, assertQuiescent: assertQuiescent)
       }
-      try after(.app)
-      try verifyPublication(targetDigest: targetDigest, oldInode: oldInode, userDigest: userDigest,
-        validateApp: validateApp, validateData: validateData)
-      try assertQuiescent()
-      try after(.verified)
-      try fileManager.removeItem(at: marker)
-      return Result(backup: backup, firstInstall: !existed)
-    } catch {
-      try rollback(undo, backup: backup, marker: marker, original: error, assertQuiescent: assertQuiescent)
+    }
+
+    do {
+      return try publish()
+    } catch let original {
+      // Keep the install lock until recovery completes. A partial rollback
+      // retains its marker and must never start a potentially mixed runtime.
+      var info = stat()
+      guard let oldDigest, lstat(marker.path, &info) != 0, errno == ENOENT else { throw original }
+      do {
+        guard try LinnetDirectoryDelta.digest(installed) == oldDigest else {
+          throw Failure.invalid("原程序校验不通过")
+        }
+        try validateApp(installed)
+        try restoreHost()
+      } catch {
+        throw Failure.invalid("\(original.localizedDescription) 未能确认原输入法已恢复（\(error.localizedDescription)）。请保留备份：\(backup.path)")
+      }
+      throw original
     }
   }
+
 }
 
 private extension ZIMEInstallTransaction {

@@ -156,12 +156,17 @@ private extension LinnetPersonalDataStore {
     return true
   }
 
+  private struct CustomWordKey: Hashable {
+    let code: String
+    let value: String
+  }
+
   static func validateCustomWords(
     _ rows: [LinnetPersonalData.CustomWord],
     checkCancellation: CancellationCheck
   ) rethrows -> ValidationResult<[LinnetPersonalData.CustomWord]> {
     var customFileBytes = table(name: customWordsFile, rows: []).utf8.count
-    var customCodes = Set<String>()
+    var entries = Set<CustomWordKey>()
     var customWords: [LinnetPersonalData.CustomWord] = []
     for row in rows {
       try checkCancellation()
@@ -171,7 +176,7 @@ private extension LinnetPersonalDataStore {
       case .invalid(let issue): return .invalid(issue)
       }
       guard let customWord else { continue }
-      guard customCodes.insert(customWord.code).inserted else {
+      guard entries.insert(.init(code: customWord.code, value: customWord.value)).inserted else {
         return invalid(.customWord(row.id, .code), .duplicate)
       }
       let lineBytes = customWord.value.utf8.count + 1 + customWord.code.utf8.count
@@ -243,21 +248,22 @@ private extension LinnetPersonalDataStore {
   static func normalizedExpansion(
     _ row: LinnetPersonalData.Expansion
   ) -> ValidationResult<LinnetPersonalData.Expansion?> {
-    let value = row.value.trimmingCharacters(in: .whitespaces)
+    let value = row.value
     let trigger = row.trigger.trimmingCharacters(in: .whitespaces)
-    if value.isEmpty, trigger.isEmpty || trigger == "x;" { return .valid(nil) }
-    if value.isEmpty { return invalid(.expansion(row.id, .value), .missing) }
-    if trigger.isEmpty || trigger == "x;" {
-      return invalid(.expansion(row.id, .trigger), .missing)
-    }
     guard fieldIsBounded(value) else {
       return invalid(.expansion(row.id, .value), .tooLarge)
     }
     guard fieldIsBounded(trigger) else {
       return invalid(.expansion(row.id, .trigger), .tooLarge)
     }
-    guard validValue(value) else {
+    guard value.isEmpty || validValue(value) else {
       return invalid(.expansion(row.id, .value), .invalid)
+    }
+    let isBlank = value.trimmingCharacters(in: .whitespaces).isEmpty
+    if isBlank, trigger.isEmpty || trigger == "x;" { return .valid(nil) }
+    if isBlank { return invalid(.expansion(row.id, .value), .missing) }
+    if trigger.isEmpty || trigger == "x;" {
+      return invalid(.expansion(row.id, .trigger), .missing)
     }
     guard isValidExpansionTrigger(trigger) else {
       return invalid(.expansion(row.id, .trigger), .invalid)

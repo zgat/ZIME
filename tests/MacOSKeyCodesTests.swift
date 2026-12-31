@@ -62,6 +62,17 @@ private extension MacOSKeyCodesTests {
         isARepeat: false, keyCode: UInt16(key))!
       return SquirrelKeycode.osxKeyEventToRime(event)
     }
+    for ignoring in ["a", "A"] {
+      let chord = input("a", ignoring: ignoring, key: kVK_ANSI_A, modifiers: [.capsLock, .shift])
+      require(chord.keycode == UInt32(XK_a) && !chord.nativeText,
+        "Shift + Caps Lock sent an uppercase key before Rime could apply its case policy")
+    }
+    for flags: NSEvent.ModifierFlags in [[.shift], [.capsLock], [.command, .capsLock, .shift],
+                                        [.control, .capsLock, .shift]] {
+      let letter = input("A", ignoring: "A", key: kVK_ANSI_A, modifiers: flags)
+      require(letter.keycode == UInt32(XK_A) && !letter.nativeText,
+        "Caps Lock normalization changed a shortcut or single modifier")
+    }
     for text in ["é", "e\u{0301}", "eé", "^x"] {
       let result = input(text, ignoring: "e")
       require(result.keycode == UInt32(XK_VoidSymbol) && result.nativeText,

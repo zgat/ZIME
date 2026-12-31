@@ -281,7 +281,12 @@ struct SquirrelKeycode {
       : event.charactersIgnoringModifiers
     if let code = keyChars?.first {
       let capitalModifiers = modifiers.isSubset(of: [.shift, .capsLock])
-      if (capitalModifiers && !code.isLetter) || (!capitalModifiers && !code.isASCII) {
+      if modifiers.contains([.shift, .capsLock]),
+        modifiers.isDisjoint(with: [.command, .control, .option]), code.isASCII, code.isUppercase {
+        // charactersIgnoringModifiers can keep Shift while dropping Caps Lock.
+        // Rime expects the key after both modifiers, before its own case policy.
+        keyChars = code.lowercased()
+      } else if (capitalModifiers && !code.isLetter) || (!capitalModifiers && !code.isASCII) {
         keyChars = event.characters
       }
     }

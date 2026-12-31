@@ -196,10 +196,27 @@ enum LinnetSettingsTransactionIPC {
       }
     }
 
+    /// A command-line installer has no async run loop. Only accept health
+    /// from the exact Host process observed at the canonical installation.
+    func runningHealth(pid: pid_t, timeout: TimeInterval) throws -> LinnetSettingsContract.RuntimeHealth {
+      let request = LinnetSettingsContract.DataRequest(
+        transactionID: UUID(), command: .diagnose, candidate: nil,
+        requesterPID: getpid(), deadline: Date().addingTimeInterval(timeout))
+      let reply = try Self.perform(
+        request, timeout: timeout, identity: liveIdentity(startingAt: bundle),
+        expectedPID: pid, progress: { _ in })
+      guard reply.status == .running, let health = reply.health, health.state == .running,
+        health.smartEnglishAvailable, health.octagramAvailable,
+        health.requiredSchemaCount > 0, health.availableSchemaCount == health.requiredSchemaCount
+      else { throw Failure.unavailable }
+      return health
+    }
+
     private static func perform(
       _ request: LinnetSettingsContract.DataRequest,
       timeout: TimeInterval,
       identity: Identity,
+      expectedPID: pid_t? = nil,
       progress: @Sendable (LinnetSettingsContract.RuntimeReply) -> Void
     ) throws -> LinnetSettingsContract.RuntimeReply {
       let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -211,7 +228,8 @@ enum LinnetSettingsTransactionIPC {
         try connectUnixSocket(
           fd: fd, address: address, length: length, deadline: deadline)
       }
-      guard let pid = peerPID(fd), authenticate(fd: fd, pid: pid) else {
+      guard let pid = peerPID(fd), expectedPID == nil || pid == expectedPID,
+        authenticate(fd: fd, pid: pid) else {
         throw Failure.unavailable
       }
       try channel.writeFrame(try encode(request), deadline: deadline)

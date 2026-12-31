@@ -50,7 +50,9 @@ extension SettingsDataCoordinator {
       try requireWritableDestination(destination)
       return .export(categories, destination: destination)
     case .importPortable(let candidate, let revision):
-      guard !revision.isEmpty else { throw Failure.invalidOperation("empty revision") }
+      guard revision.map({ !$0.isEmpty }) ?? candidate.archive.coversAllPersonalData else {
+        throw Failure.invalidOperation("missing revision for portable import")
+      }
       return .portable(candidate.archive, baseRevision: revision)
     case .restoreBackup(let backup):
       let manifest = try LinnetBackupStore.verifyBackup(at: backup)
@@ -198,7 +200,7 @@ extension SettingsDataCoordinator {
 
   struct MutationSnapshot {
     let backup: URL
-    let currentPersonal: LinnetPersonalDataStore.Snapshot
+    let currentPersonal: LinnetPersonalDataStore.Snapshot?
   }
 
   struct MutationMaterialization {
@@ -208,6 +210,17 @@ extension SettingsDataCoordinator {
     let legacyImportedCount: Int
     let finalPersonal: LinnetPersonalDataStore.Snapshot
     let documentEffect: DocumentEffect
+  }
+
+  /// Only malformed contents are recoverable here. Permission, ownership,
+  /// size, I/O and path failures must still abort the entire transaction.
+  private func recoverySource(at directory: URL) throws -> LinnetPersonalDataStore.Snapshot? {
+    do {
+      return try LinnetPersonalDataStore.snapshot(from: directory)
+    } catch LinnetPersonalDataStore.Failure.invalidFile,
+      LinnetPersonalDataStore.Failure.invalidData {
+      return nil
+    }
   }
 
   func snapshotMutation(
@@ -221,24 +234,36 @@ extension SettingsDataCoordinator {
     try ensureDirectory(environment.backupsRoot)
     try requireSameVolume(environment.live, environment.transactionsRoot)
     try requireSameVolume(environment.live, environment.backupsRoot)
-    let observedPersonal = try LinnetPersonalDataStore.snapshot(from: environment.live)
+    let observedPersonal: LinnetPersonalDataStore.Snapshot?
     let observedDocument: LinnetSettingsDocumentStore.Snapshot?
     switch operation {
     case .apply(_, _, let basePersonalRevision, let baseDocumentRevision, _):
+      let personal = try LinnetPersonalDataStore.snapshot(from: environment.live)
       let documentSnapshot = try LinnetSettingsDocumentStore.snapshot(from: environment.live)
-      try requireRevision(basePersonalRevision, current: observedPersonal.revision)
+      try requireRevision(basePersonalRevision, current: personal.revision)
       try requireRevision(baseDocumentRevision, current: documentSnapshot.revision)
+      observedPersonal = personal
       observedDocument = documentSnapshot
-    case .portable(_, let baseRevision):
-      try requireRevision(baseRevision, current: observedPersonal.revision)
+    case .portable(_, let baseRevision?):
+      let personal = try LinnetPersonalDataStore.snapshot(from: environment.live)
+      try requireRevision(baseRevision, current: personal.revision)
+      observedPersonal = personal
+      observedDocument = nil
+    case .restore, .portable(_, nil):
+      observedPersonal = try recoverySource(at: environment.live)
+      if case .portable = operation, let observedPersonal {
+        throw Failure.staleRevision(expected: "unreadable", actual: observedPersonal.revision)
+      }
       observedDocument = nil
     default:
+      observedPersonal = try LinnetPersonalDataStore.snapshot(from: environment.live)
       observedDocument = nil
     }
 
     let backup = context.backupTransaction.appending(
       path: "backup", directoryHint: .isDirectory)
-    let stableBackup = backup.appending(path: "stable", directoryHint: .isDirectory)
+    let stableBackup = backup.appending(
+      path: observedPersonal == nil ? "unreadable-source" : "stable", directoryHint: .isDirectory)
     let learningBackup = backup.appending(
       path: "user-dictionaries", directoryHint: .isDirectory)
     let inputs = context.transaction.appending(path: "inputs", directoryHint: .isDirectory)
@@ -250,14 +275,26 @@ extension SettingsDataCoordinator {
       try ensureDirectory(directory)
     }
 
+    guard let observedPersonal else {
+      // Keep the original bytes and learning DBs, never a verified manifest
+      // for unreadable contents. This copy is excluded from automatic pruning.
+      _ = try LinnetBackupStore.immediateChildren(
+        of: environment.backupsRoot, maximumCount: LinnetBackupStore.maximumHistoryEntries,
+        overflow: .historyTooLarge)
+      try LinnetBackupStore.preserveStableSources(from: environment.live, to: stableBackup)
+      if let repaired = try recoverySource(at: stableBackup) {
+        throw Failure.staleRevision(expected: "unreadable", actual: repaired.revision)
+      }
+      let bytes = try LinnetBackupStore.regularBytes(
+        in: stableBackup, maximumCount: LinnetBackupStore.maximumStableFiles)
+      try LinnetBackupStore.cloneUserDictionaries(
+        named: LinnetBackupStore.learningDirectories, from: environment.live, to: learningBackup,
+        byteLimit: LinnetBackupStore.maximumBackupBytes - bytes)
+      return .init(backup: backup, currentPersonal: nil)
+    }
     let currentPersonal = try LinnetBackupStore.snapshotStable(
       from: environment.live, to: stableBackup)
-    guard currentPersonal.revision == observedPersonal.revision else {
-      throw Failure.staleRevision(
-        expected: observedPersonal.revision,
-        actual: currentPersonal.revision
-      )
-    }
+    try requireRevision(observedPersonal.revision, current: currentPersonal.revision)
     if let observedDocument {
       let currentDocument = try LinnetSettingsDocumentStore.snapshot(from: stableBackup)
       try requireRevision(observedDocument.revision, current: currentDocument.revision)
@@ -307,7 +344,12 @@ extension SettingsDataCoordinator {
     if case .restore = operation {
       // The selected backup, not current live learning, owns restore contents.
     } else {
-      try LinnetBackupStore.copyStable(from: stableBackup, to: candidate)
+      if snapshot.currentPersonal == nil {
+        try LinnetBackupStore.preserveStableSources(
+          from: snapshot.backup.appending(path: "unreadable-source"), to: candidate)
+      } else {
+        try LinnetBackupStore.copyStable(from: stableBackup, to: candidate)
+      }
       try LinnetBackupStore.cloneUserDictionaries(
         named: LinnetBackupStore.learningDirectories,
         from: snapshot.backup.appending(
@@ -343,7 +385,7 @@ extension SettingsDataCoordinator {
       }
     case .portable(let archive, _):
       let replacement = try LinnetBackupStore.replacement(
-        currentPersonalData: snapshot.currentPersonal.data,
+        currentPersonalData: snapshot.currentPersonal?.data,
         archive: archive
       )
       materializedPersonal = replacement.personalData
@@ -386,11 +428,13 @@ extension SettingsDataCoordinator {
     // the paused live directory with APFS clones; the changed subset is
     // removed and rebuilt after materialization. A database without its
     // canonical source is stale legacy state and must not be resurrected.
-    try LinnetBackupStore.cloneUserDictionaries(
-      named: bridge.reusablePersonalDictionaryDirectories(in: environment.live),
-      from: environment.live,
-      to: candidate
-    )
+    if snapshot.currentPersonal != nil {
+      try LinnetBackupStore.cloneUserDictionaries(
+        named: bridge.reusablePersonalDictionaryDirectories(in: environment.live),
+        from: environment.live,
+        to: candidate
+      )
+    }
 
     let runtimeDocument = try materializedDocument
       ?? LinnetSettingsDocumentStore.load(from: candidate)
@@ -512,10 +556,9 @@ extension SettingsDataCoordinator {
       // the only live Rime activation owner. Prepare only their two exact
       // table databases in the isolated candidate; a ten-schema deployment is
       // unrelated to this local edit and would block input unnecessarily.
-      let changedPersonalDictionaries = RimeUserDataBridge.changedPersonalDictionaries(
-        from: snapshot.currentPersonal.data,
-        to: materialized.finalPersonal.data
-      )
+      let changedPersonalDictionaries = snapshot.currentPersonal.map {
+        RimeUserDataBridge.changedPersonalDictionaries(from: $0.data, to: materialized.finalPersonal.data)
+      } ?? Set(RimeUserDataBridge.PersonalDictionary.allCases)
       try bridge.preparePersonalDictionaries(
         candidate: materialized.candidate,
         shared: environment.shared,
@@ -582,12 +625,23 @@ extension SettingsDataCoordinator {
     }
   }
 
+  struct DiagnosticPersonalDataError: LocalizedError {
+    let underlying: any Error
+    var errorDescription: String? { underlying.localizedDescription }
+  }
+
   func diagnose(
     environment: Environment,
     personalEffect: PersonalEffect
   ) async throws -> Outcome {
     let transactionID = UUID()
-    let personal = try LinnetPersonalDataStore.snapshot(from: environment.live)
+    try Task.checkCancellation()
+    let personal: LinnetPersonalDataStore.Snapshot
+    do {
+      personal = try LinnetPersonalDataStore.snapshot(from: environment.live)
+    } catch {
+      throw DiagnosticPersonalDataError(underlying: error)
+    }
     let backups = try LinnetBackupStore.listBackups(in: environment.backupsRoot)
     let reply = try? await request(
       makeRequest(
@@ -599,6 +653,7 @@ extension SettingsDataCoordinator {
       replyTimeout: Self.interactiveRequestTimeout,
       progress: { _ in }
     )
+    try Task.checkCancellation()
     let health = reply?.health
     let reachability: SettingsRuntimeReachability
     switch health?.state {
@@ -617,16 +672,13 @@ extension SettingsDataCoordinator {
       case .corrupt: corrupt += 1
       }
     }
-    let settingsVersion =
-      (try? LinnetSettingsDocumentStore.load(from: environment.live))?.schemaVersion
-      ?? LinnetSettingsDocument.currentSchemaVersion
     let diagnostics = Diagnostics(
       reachability: reachability,
       runtime: health,
       productName: environment.product,
       appVersion: environment.appVersion,
       dataVersion: environment.dataVersion,
-      settingsVersion: settingsVersion,
+      document: try? LinnetSettingsDocumentStore.snapshot(from: environment.live),
       customWordCount: personal.data.customWords.count,
       disabledWordCount: personal.data.disabledWords.count,
       expansionCount: personal.data.expansions.count,
@@ -641,7 +693,8 @@ extension SettingsDataCoordinator {
       documentEffect: .observed,
       importReport: nil,
       legacyImportedCount: 0,
-      diagnostics: diagnostics
+      diagnostics: diagnostics,
+      backupRecords: backups
     )
   }
 
@@ -655,7 +708,9 @@ extension SettingsDataCoordinator {
       throw Failure.invalidOperation("backup transaction identity")
     }
     try Task.checkCancellation()
-    let personal = try LinnetPersonalDataStore.snapshot(from: environment.live)
+    // A full history needs one free slot for the original bytes during
+    // recovery. A malformed table must not block a confirmed history removal.
+    let personal = try recoverySource(at: environment.live)
     progress(.staging)
     var protected = Set<UUID>()
     // Transactions/<UUID> is the current-operation owner for both language
@@ -682,7 +737,8 @@ extension SettingsDataCoordinator {
       documentEffect: .observed,
       importReport: nil,
       legacyImportedCount: 0,
-      diagnostics: refreshed?.diagnostics
+      diagnostics: refreshed?.diagnostics,
+      backupRecords: refreshed?.backupRecords
     )
   }
 }

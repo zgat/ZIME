@@ -52,6 +52,7 @@ using namespace smart_english_domain;
 
 constexpr char kSuppressFollowingSpaceProperty[] = "linnet/suppress_following_space_v1",
                kPredictionNavigationProperty[] = "linnet/prediction_navigation_v1",
+               kHostDocumentStartProperty[] = "linnet/host_document_start_v1",
                kModeReturnSchemaProperty[] = "linnet/mode_return_schema_v1";
 constexpr std::size_t kPinyinKeyLimit = 64,
                       kPinyinInputByteLimit = 96,
@@ -109,7 +110,14 @@ void SetSentenceBoundary(Context* context, bool observed) {
   if (context) context->set_property(kSentenceBoundaryProperty, observed ? "1" : "");
 }
 
-bool IsSentenceEndingPunctuation(char punctuation) { return punctuation == '.' || punctuation == '!' || punctuation == '?'; }
+void ObserveSentencePunctuation(Context* context, char punctuation, bool enabled) {
+  // Paired punctuation can surround a known boundary, but it cannot start
+  // a sentence by itself. Commas, colons and semicolons clear the boundary.
+  const bool ending = punctuation == '.' || punctuation == '!' || punctuation == '?';
+  const bool paired = string("()[]{}\"'").find(punctuation) != string::npos;
+  SetSentenceBoundary(context, enabled &&
+      (ending || (paired && SentenceBoundaryObserved(context))));
+}
 
 void ClearPredictionContext(Context* context,
                             const an<PredictEngine>& predict_engine) {
@@ -262,7 +270,7 @@ class ModeSwitchProcessor : public Processor {
 
 bool IsEditBoundary(int keycode) {
   switch (keycode) {
-    case XK_BackSpace: case XK_Delete: case XK_Return: case XK_Tab:
+    case XK_BackSpace: case XK_Delete: case XK_Return: case XK_KP_Enter: case XK_Tab:
     case XK_Left: case XK_Right: case XK_Up: case XK_Down:
     case XK_Home: case XK_End: case XK_Page_Up: case XK_Page_Down:
       return true;
@@ -365,6 +373,20 @@ class LinnetInteractionProcessor : public Processor {
         predict_engine_(
             PredictEngineComponent::Shared()->GetInstance(ticket)) {
     if (engine_ && engine_->context()) {
+      // Recognizer may consume the first letter before this processor runs.
+      // Consume the one-shot Host hint before routing that letter.
+      if (schema_id_ == kSmartEnglishSchema && options_.sentence_capitalization) {
+        host_position_connection_ =
+            engine_->context()->property_update_notifier().connect(
+                [](Context* context, const string& property) {
+                  if (property != kHostDocumentStartProperty ||
+                      context->get_property(property) != "1") return;
+                  context->set_property(property, "");
+                  if (context->input().empty() && !context->get_option("ascii_mode")) {
+                    SetSentenceBoundary(context, true);
+                  }
+                });
+      }
       abort_connection_ = engine_->context()->abort_notifier().connect(
           [this](Context* context) { OnAbort(context); });
       unhandled_connection_ =
@@ -376,6 +398,7 @@ class LinnetInteractionProcessor : public Processor {
   }
 
   ~LinnetInteractionProcessor() override {
+    host_position_connection_.disconnect();
     abort_connection_.disconnect();
     unhandled_connection_.disconnect();
   }
@@ -451,9 +474,8 @@ class LinnetInteractionProcessor : public Processor {
       }
     }
 
-    if (IsEditBoundary(key.keycode())) {
-      SetSentenceBoundary(context, false);
-    }
+    // Edits inside the current spelling do not move the host insertion point.
+    // Only unhandled edits reach the client and reset its sentence boundary.
     return kNoop;
   }
 
@@ -837,8 +859,21 @@ class LinnetInteractionProcessor : public Processor {
     // ProcessKeyEvent already rejected host shortcuts before touching IME
     // state. The unhandled notification must preserve that same boundary.
     if (HasHostShortcutModifier(key)) return;
+    if (key.keycode() == XK_space && IsPlainKey(key)) {
+      // A host-inserted space retires automatic spacing, not a sentence start.
+      const bool boundary = SentenceBoundaryObserved(context);
+      HardStop(context);
+      if (boundary) SetSentenceBoundary(context, true);
+      return;
+    }
     if (IsEditBoundary(key.keycode())) {
       HardStop(context);
+      // A Return consumed by CommitRawInput never reaches this callback.
+      if ((key.keycode() == XK_Return || key.keycode() == XK_KP_Enter) &&
+          schema_id_ == kSmartEnglishSchema && options_.sentence_capitalization &&
+          !context->get_option("ascii_mode")) {
+        SetSentenceBoundary(context, true);
+      }
       return;
     }
     if ((key.modifier() & ~(kShiftMask | kLockMask)) != 0 ||
@@ -858,16 +893,14 @@ class LinnetInteractionProcessor : public Processor {
         SpacingState::Load(context->get_property(kSpacingProperty));
     ApplyPunctuation(punctuation, &spacing);
     context->set_property(kSpacingProperty, spacing.Serialize());
-    SetSentenceBoundary(
-        context,
-        options_.sentence_capitalization &&
-            IsSentenceEndingPunctuation(punctuation));
+    ObserveSentencePunctuation(context, punctuation, options_.sentence_capitalization);
   }
 
   Selector prediction_selector_;
   const string schema_id_;
   const InteractionOptions options_;
   const an<PredictEngine> predict_engine_;
+  rime::connection host_position_connection_;
   rime::connection abort_connection_;
   rime::connection unhandled_connection_;
 };
@@ -1193,7 +1226,7 @@ class SmartEnglishTranslator : public Translator {
           auto spacing = SpacingState::Load(context->get_property(kSpacingProperty));
           ApplyPunctuation(classified.punctuation, &spacing);
           StoreSpacing(context, spacing);
-          SetSentenceBoundary(context, options_.sentence_capitalization && IsSentenceEndingPunctuation(classified.punctuation));
+          ObserveSentencePunctuation(context, classified.punctuation, options_.sentence_capitalization);
           break;
         }
         case CommitClass::kHardBoundary:

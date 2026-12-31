@@ -15,7 +15,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class SettingsModel: ObservableObject {
-  let translation = ZIMETranslationSettingsModel()
+  let translation: ZIMETranslationSettingsModel
   private var translationObservation: AnyCancellable?
   @Published var backupRetentionPolicy: LinnetSettingsContract.BackupRetentionPolicy
   @Published var configuration: SettingsConfigurationSession {
@@ -32,7 +32,6 @@ final class SettingsModel: ObservableObject {
   @Published private(set) var legacyImportState: SettingsLegacyImportState
   @Published private(set) var personalValidation: LinnetPersonalDataValidation
   @Published private(set) var personalValidationPending = false
-  @Published private(set) var portableInspectionActive = false
   @Published private(set) var diagnostics: SettingsDataCoordinator.Diagnostics?
   @Published var installedPacks: [LinnetDataRegistry.ActivePack]
   @Published var dataEdition: LinnetDataRegistry.Edition?
@@ -56,21 +55,28 @@ final class SettingsModel: ObservableObject {
   private var updateObservation: AnyCancellable?
   private let personalValidationExecutor = SettingsPersonalValidationExecutor()
   private var pendingAppearance: LinnetSettingsDocument.Appearance?
-  private var initialStatePrepared = false
+  private var initialStatePreparing = false
 
-  init(bundle: Bundle = .main) {
+  init(
+    bundle: Bundle = .main,
+    dataRegistry registryOverride: LinnetDataRegistry? = nil,
+    transactionRequester: LinnetSettingsTransactionRequesting? = nil,
+    translation: ZIMETranslationSettingsModel? = nil
+  ) {
+    self.translation = translation ?? ZIMETranslationSettingsModel()
     let host = LinnetSettingsContract.hostBundle(startingAt: bundle)
     productName =
       host?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
       ?? "Input Method"
-    let registry = LinnetSettingsContract.dataRegistry(startingAt: bundle)
+    let registry = registryOverride ?? LinnetSettingsContract.dataRegistry(startingAt: bundle)
     dataRegistry = registry
     installedPacks = []
     dataEdition = nil
     dataServicesAvailable = false
     updateChecker = LinnetSettingsUpdateChecker(bundle: bundle)
     backupRetentionPolicy = LinnetSettingsContract.backupRetentionPolicy(startingAt: bundle)
-    coordinator = SettingsDataCoordinator(bundle: bundle)
+    coordinator = SettingsDataCoordinator(
+      bundle: bundle, dataRegistry: registryOverride, transactionRequester: transactionRequester)
     userDirectory = registry?.userDataDirectory
     backupsRoot = registry?.backupsDirectory
     backupHistory = SettingsBackupHistoryState(rootAvailable: backupsRoot != nil)
@@ -116,7 +122,7 @@ final class SettingsModel: ObservableObject {
     updateObservation = updateChecker.objectWillChange.sink { [weak self] _ in
       self?.objectWillChange.send()
     }
-    translationObservation = translation.objectWillChange.sink { [weak self] _ in
+    translationObservation = self.translation.objectWillChange.sink { [weak self] _ in
       self?.objectWillChange.send()
     }
   }
@@ -124,8 +130,9 @@ final class SettingsModel: ObservableObject {
 
 extension SettingsModel {
   func prepareInitialState() async {
-    guard !initialStatePrepared else { return }
-    initialStatePrepared = true
+    guard !dataServicesAvailable, !initialStatePreparing else { return }
+    initialStatePreparing = true
+    defer { initialStatePreparing = false }
     updateChecker.refreshInstalledIdentity()
     let registry = dataRegistry
     let snapshot = await Task.detached(priority: .userInitiated) {
@@ -136,7 +143,6 @@ extension SettingsModel {
     dataEdition = snapshot?.state.edition
     configuration.setServicesAvailable(dataServicesAvailable)
     legacyImportState = dataServicesAvailable ? .checking : .unavailable
-
   }
 
   private func schedulePersonalValidation() {
@@ -154,7 +160,7 @@ extension SettingsModel {
   func publishAppearance(_ appearance: LinnetSettingsDocument.Appearance) {
     guard configuration.canPersist, let baseline = configuration.documentBaseline else { return }
     let projectedAppearance = appearance.livePanelProjection(over: baseline.appearance)
-    guard projectedAppearance != baseline.appearance else {
+    guard projectedAppearance != baseline.appearance || appearancePublishActive else {
       cancelPendingAppearancePublish()
       return
     }
@@ -207,7 +213,7 @@ extension SettingsModel {
       completion: { [weak self] accepted in
         guard let self else { completion?(false); return }
         let applied = accepted && self.applyTranslationDraft()
-        completion?(applied)
+        completion?(applied && !self.pendingChanges)
       },
       success: { outcome in .applied(backupName: outcome.backupDirectory?.lastPathComponent) }
     )
@@ -293,31 +299,46 @@ extension SettingsModel {
   }
 
   func inspectPortableImport(
-    _ source: URL
-  ) async -> SettingsDataCoordinator.PortableImportCandidate? {
-    guard configuration.canPersist, !operationActive, !portableInspectionActive else { return nil }
-    portableInspectionActive = true
-    status = .operationProgress(.portableImport, .preflight)
-    defer { portableInspectionActive = false }
-    do {
-      let candidate = try await coordinator.inspectPortable(source)
-      status = .ready
-      return candidate
-    } catch SettingsDataCoordinator.Failure.cancelled {
-      status = .operationCancelled; return nil
-    } catch {
-      logDiagnostic(error, context: "Portable import inspection failed")
-      status = .operationFailed(presentationFailure(error))
+    _ source: URL,
+    completion: @escaping @MainActor (SettingsDataCoordinator.PortableImportCandidate) -> Void
+  ) {
+    guard canReviewPortable, !operationActive else { return }
+    startOperation(.archiveInspection, cancellable: true, work: { model -> SettingsDataCoordinator.PortableImportCandidate? in
+      do {
+        let candidate = try await model.coordinator.inspectPortable(source)
+        try Task.checkCancellation()
+        model.status = .ready
+        return candidate
+      } catch SettingsDataCoordinator.Failure.cancelled {
+        model.status = .operationCancelled
+      } catch {
+        model.status = Task.isCancelled || error is CancellationError
+          ? .operationCancelled : .operationFailed(.archiveUnreadable)
+      }
       return nil
-    }
+    }, completion: { candidate in
+      if let candidate { completion(candidate) }
+    })
+  }
+
+  func cancelArchiveInspection() -> Bool {
+    guard activeOperation?.kind == .archiveInspection else { return false }
+    cancelActiveOperation()
+    return true
   }
 
   func importPortable(_ candidate: SettingsDataCoordinator.PortableImportCandidate) {
-    guard !operationActive, let ticket = configuration.makePersonalTicket() else { return }
+    guard !operationActive else { return }
+    guard canImportPortable(candidate) else {
+      status = .operationFailed(.invalidOperation)
+      return
+    }
+    let ticket = configuration.makePersonalTicket()
     run(
       .portableImport,
-      operation: .importPortable(candidate, baseRevision: ticket.baselineRevision),
-      personalTicket: ticket
+      operation: .importPortable(candidate, baseRevision: ticket?.baselineRevision),
+      personalTicket: ticket,
+      recoveryAfterCommit: ticket == nil
     ) { _ in .portableImported }
   }
 
@@ -359,8 +380,10 @@ extension SettingsModel {
   }
 
   func refreshDiagnostics() {
-    run(.diagnostics, operation: .diagnose) { [weak self] outcome in
-      self?.diagnostics = outcome.diagnostics
+    guard !operationActive else { return }
+    cancelBackupRefresh()
+    backupHistory.beginLoading()
+    run(.diagnostics, operation: .diagnose) { outcome in
       return outcome.diagnostics?.reachability == .unreachable ? .diagnosticsUnreachable : .diagnosticsRefreshed
     }
   }
@@ -382,32 +405,33 @@ extension SettingsModel {
     completion: (@MainActor (Bool) -> Void)? = nil,
     success: @escaping @MainActor (SettingsDataCoordinator.Outcome) -> SettingsPresentationStatus
   ) {
-    guard operationTask == nil else { return }
-    activeOperation = .init(
-      kind: kind,
-      phase: .preflight,
-      cancellationAvailable: false,
-      cancellationRequested: false
-    )
-    status = .operationProgress(kind, .preflight)
     let acceptance = SettingsOperationAcceptanceContext(
       personalTicket: personalTicket,
       documentTicket: documentTicket,
       recoveryAfterCommit: recoveryAfterCommit
     )
+    startOperation(kind, work: { model in
+      await model.perform(kind, operation: operation, acceptance: acceptance, success: success)
+    }, completion: { completion?($0) })
+  }
+
+  private func startOperation<Result>(
+    _ kind: SettingsOperationKind,
+    cancellable: Bool = false,
+    work: @escaping @MainActor (SettingsModel) async -> Result,
+    completion: @escaping @MainActor (Result) -> Void
+  ) {
+    guard !operationActive else { return }
+    activeOperation = .init(
+      kind: kind, phase: .preflight, cancellationAvailable: cancellable, cancellationRequested: false)
+    status = .operationProgress(kind, .preflight)
     operationTask = Task { [weak self] in
       guard let self else { return }
-      let acceptedForCompletion = await perform(
-        kind,
-        operation: operation,
-        acceptance: acceptance,
-        success: success
-      )
-      refreshBackups()
+      let result = await work(self)
       activeOperation = nil
       operationTask = nil
+      completion(result)
       startPendingAppearancePublish()
-      completion?(acceptedForCompletion && !pendingChanges)
     }
   }
 
@@ -418,32 +442,49 @@ extension SettingsModel {
     success: @escaping @MainActor (SettingsDataCoordinator.Outcome) -> SettingsPresentationStatus
   ) async -> Bool {
     do {
+      if kind == .diagnostics { await prepareInitialState() }
       let outcome = try await coordinator.run(operation) { [weak self] update in
         Task { @MainActor [weak self] in self?.setProgress(update, for: kind) }
       }
+      if let records = outcome.backupRecords {
+        cancelBackupRefresh()
+        backupHistory.finishLoading(records)
+      } else if outcome.backupDirectory != nil || kind == .removeBackup {
+        refreshBackups()
+      }
       return present(
         outcome,
-        for: kind,
         acceptance: acceptance,
         success: success
       )
+    } catch is SettingsDataCoordinator.DiagnosticPersonalDataError {
+      configuration.markSourceUnreadable()
+      diagnostics = nil
+      status = .settingsLoadFailed
+      refreshBackups()
+      return false
     } catch SettingsDataCoordinator.Failure.staleRevision {
       presentStaleOperation()
     } catch SettingsDataCoordinator.Failure.cancelled {
       status = .operationCancelled
-
     } catch {
       logDiagnostic(error, context: "Settings operation failed")
       status = kind == .removeBackup
         ? .backupRecordRemovalFailed
-        : .operationFailed(presentationFailure(error))
+        : .operationFailed(presentationFailure(error, during: kind))
+    }
+    switch kind {
+    case .diagnostics: backupHistory.failLoading()
+    case .apply, .legacy, .portableImport, .restore, .removeBackup, .clearLearning:
+      // A transaction may have captured the previous state before failing.
+      refreshBackups()
+    case .archiveInspection, .portableExport, .cloudBackup: break
     }
     return false
   }
 
   private func present(
     _ outcome: SettingsDataCoordinator.Outcome,
-    for kind: SettingsOperationKind,
     acceptance: SettingsOperationAcceptanceContext,
     success: @escaping @MainActor (SettingsDataCoordinator.Outcome) -> SettingsPresentationStatus
   ) -> Bool {
@@ -454,24 +495,34 @@ extension SettingsModel {
       recoveryAfterCommit: acceptance.recoveryAfterCommit
     ) {
     case .accepted:
-      if kind == .apply { cancelPendingAppearancePublish() }
+      switch outcome.documentEffect {
+      case .submittedDraft, .externalReplacement: reconcileAppearance()
+      case .observed, .submittedAppearance: break
+      }
       status = success(outcome)
       return true
     case .conflict:
       status = .configurationConflict
     case .rejected:
-      status = .operationFailed(.invalidOperation)
+      status = configuration.readiness == .sourceUnreadable
+        ? .settingsLoadFailed : .operationFailed(.invalidOperation)
     }
     return false
   }
 
-  /// Apply and Discard are terminal for work queued by the live appearance
-  /// path. Keeping cancellation and payload removal together prevents a stale
-  /// debounce wake-up from publishing after either terminal transition.
+  /// Discard invalidates the old debounce. A commit already in flight must
+  /// still reconcile against the draft that survives it.
   private func cancelPendingAppearancePublish() {
     appearanceDebounceTask?.cancel()
     appearanceDebounceTask = nil
     pendingAppearance = nil
+  }
+
+  private func reconcileAppearance() {
+    cancelPendingAppearancePublish()
+    guard configuration.canPersist, let baseline = configuration.documentBaseline else { return }
+    let latest = configuration.documentDraft.appearance.livePanelProjection(over: baseline.appearance)
+    if latest != baseline.appearance { pendingAppearance = latest }
   }
 
   func startPendingAppearancePublish() {
@@ -498,16 +549,14 @@ extension SettingsModel {
           appearancePublishTask = nil
           return
         }
-        if pendingAppearance == nil {
+        reconcileAppearance()
+        if configuration.canPersist, pendingAppearance == nil {
           status = .appearanceLive
         }
       } catch SettingsDataCoordinator.Failure.staleRevision {
         presentStaleAppearancePublish()
       } catch SettingsDataCoordinator.Failure.cancelled {
-        if let baseline = configuration.documentBaseline {
-          pendingAppearance = configuration.documentDraft.appearance.livePanelProjection(
-            over: baseline.appearance)
-        }
+        status = .operationCancelled
       } catch {
         logDiagnostic(error, context: "Candidate appearance publish failed")
         status = .appearanceFailed(presentationFailure(error))
@@ -576,16 +625,28 @@ extension SettingsModel {
     documentTicket: SettingsConfigurationSession.DocumentTicket?,
     recoveryAfterCommit: Bool
   ) -> SettingsOutcomeAcceptance {
-    if let result = outcome.diagnostics { diagnostics = result }
-    if recoveryAfterCommit {
-      guard case .externalReplacement = outcome.personalEffect,
-        case .externalReplacement = outcome.documentEffect,
-        recoverConfiguration(using: outcome.personalSnapshot)
-      else { return .rejected }
+    guard let personal = outcome.personalSnapshot else {
+      guard activeOperation?.kind == .removeBackup else { return .rejected }
+      configuration.markSourceUnreadable()
+      diagnostics = nil
       return .accepted
     }
+    if let result = outcome.diagnostics {
+      diagnostics = result
+      return observeConfiguration(document: result.document, personal: personal)
+    }
+    if recoveryAfterCommit {
+      guard case .externalReplacement = outcome.personalEffect else { return .rejected }
+      if case .observed = outcome.documentEffect, let userDirectory {
+        return observeConfiguration(
+          document: try? LinnetSettingsDocumentStore.snapshot(from: userDirectory),
+          personal: personal)
+      }
+      guard case .externalReplacement(let document) = outcome.documentEffect else { return .rejected }
+      return observeConfiguration(document: document, personal: personal)
+    }
 
-    let personalAcceptance = acceptPersonalEffect(outcome, ticket: personalTicket)
+    let personalAcceptance = acceptPersonalEffect(outcome.personalEffect, snapshot: personal, ticket: personalTicket)
     guard personalAcceptance != .rejected else { return .rejected }
     let documentAcceptance = acceptDocumentEffect(outcome, ticket: documentTicket)
     guard documentAcceptance != .rejected else { return .rejected }
@@ -594,21 +655,20 @@ extension SettingsModel {
   }
 
   private func acceptPersonalEffect(
-    _ outcome: SettingsDataCoordinator.Outcome,
+    _ effect: SettingsDataCoordinator.PersonalEffect,
+    snapshot: LinnetPersonalDataStore.Snapshot,
     ticket: SettingsConfigurationSession.PersonalTicket?
   ) -> SettingsOutcomeAcceptance {
-    switch outcome.personalEffect {
+    switch effect {
     case .observed:
-      return configuration.observePersonal(outcome.personalSnapshot) == .conflict
+      return configuration.observePersonal(snapshot) == .conflict
         ? .conflict : .accepted
     case .submittedDraft:
       guard let ticket else { return .rejected }
-      return personalCommitAcceptance(
-        outcome.personalSnapshot, kind: .submittedDraft, ticket: ticket)
+      return personalCommitAcceptance(snapshot, kind: .submittedDraft, ticket: ticket)
     case .externalReplacement:
       guard let ticket else { return .rejected }
-      return personalCommitAcceptance(
-        outcome.personalSnapshot, kind: .externalReplacement, ticket: ticket)
+      return personalCommitAcceptance(snapshot, kind: .externalReplacement, ticket: ticket)
     }
   }
 
@@ -651,27 +711,22 @@ extension SettingsModel {
     }
   }
 
-  private func recoverConfiguration(
-    using personal: LinnetPersonalDataStore.Snapshot
-  ) -> Bool {
-    guard let userDirectory else { return false }
-    do {
-      let previousDraft = configuration.personalDraft
-      let restored = SettingsConfigurationSession(
-        document: try LinnetSettingsDocumentStore.snapshot(from: userDirectory),
-        personal: personal,
-        servicesAvailable: dataServicesAvailable
-      )
-      configuration = restored
-      if previousDraft == restored.personalDraft {
-        schedulePersonalValidation()
-      }
-      return configuration.readiness == .ready
-    } catch {
+  private func observeConfiguration(
+    document: LinnetSettingsDocumentStore.Snapshot?,
+    personal: LinnetPersonalDataStore.Snapshot
+  ) -> SettingsOutcomeAcceptance {
+    guard let document else {
       configuration.markSourceUnreadable()
-      logDiagnostic(error, context: "Restored settings could not be loaded")
-      return false
+      return .rejected
     }
+    return configuration.observeSources(
+      document: document, personal: personal, servicesAvailable: dataServicesAvailable
+    ) == .conflict ? .conflict : .accepted
+  }
+
+  private func cancelBackupRefresh() {
+    backupRefreshTask?.cancel()
+    backupRefreshTask = nil
   }
 
   func refreshBackups() {
@@ -679,12 +734,17 @@ extension SettingsModel {
       backupHistory = .unavailable
       return
     }
-    backupRefreshTask?.cancel()
+    cancelBackupRefresh()
     backupHistory.beginLoading()
     backupRefreshTask = Task { [weak self] in
-      let result = await Task.detached(priority: .utility) {
+      let work = Task.detached(priority: .utility) {
         Result { try LinnetBackupStore.listBackups(in: backupsRoot) }
-      }.value
+      }
+      let result = await withTaskCancellationHandler {
+        await work.value
+      } onCancel: {
+        work.cancel()
+      }
       guard !Task.isCancelled, let self else { return }
       switch result {
       case .success(let records):

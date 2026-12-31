@@ -273,8 +273,14 @@ linnet_swift_compile settings-data-coordinator \
   sources/LinnetSettings/LinnetSettingsMutationLease.swift \
   sources/LinnetSettings/SettingsRuntimeReachability.swift \
   sources/LinnetSettings/SettingsDataCoordinator.swift sources/LinnetSettings/SettingsDataCoordinatorMutation.swift sources/LinnetSettings/SettingsDataCoordinatorRuntime.swift \
+  sources/ZIMETranslationProvider.swift sources/LinnetSettings/ZIMETranslationSettingsModel.swift \
+  sources/LinnetSettings/LinnetSettingsUpdateChecker.swift sources/LinnetSettings/LinnetStableRowTextBinding.swift \
+  sources/LinnetSettings/SettingsSessionState.swift sources/LinnetSettings/SettingsPresentationStatus.swift \
+  sources/LinnetSettings/SettingsMain.swift sources/LinnetSettings/SettingsModelPresentation.swift \
   tests/fixtures/LegacyDataChannelProducer.swift tests/fixtures/LegacySettingsProducer.swift \
-  tests/SettingsDataCoordinatorTests.swift -L lib -lrime.1
+  tests/fixtures/SettingsRegistryFixture.swift \
+  tests/SettingsModelLifecycleTests.swift tests/SettingsDataCoordinatorTests.swift \
+  -framework AppKit -framework SwiftUI -L lib -lrime.1
 mkdir -p "${scratch}/rime-logs"
 if ! RIME_LOG_DIR="${scratch}/rime-logs" \
     DYLD_LIBRARY_PATH="${repo_root}/lib:${repo_root}/lib/rime-plugins" \

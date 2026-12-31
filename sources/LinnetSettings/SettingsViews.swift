@@ -352,11 +352,18 @@ struct InputTabView: View {
   private var modeSection: some View {
     GroupBox("Mode switching") {
       VStack(alignment: .leading, spacing: 10) {
-        Text("Tap Shift to switch between Chinese and Smart English. Caps Lock remains the explicit raw ASCII mode.")
+        Text("Tap Shift to switch between Chinese and Smart English. Caps Lock toggles raw ASCII when macOS is not using it to switch input sources.")
+        Toggle(
+          "Caps Lock also locks uppercase",
+          isOn: $model.configuration.documentDraft.input.capsLockUppercase
+        )
+        Text("Turn this off to type lowercase letters in raw ASCII and hold Shift for uppercase. This only affects ZIME.")
+          .font(.caption).foregroundStyle(.secondary)
         Text("The menu-bar label comes from Rime: 双 or 中 for Chinese, A for raw ASCII, and En for Smart English.")
           .font(.callout).foregroundStyle(.secondary)
       }.padding(8)
     }
+    .disabled(!model.configuration.canEdit)
   }
 
   private var englishCandidateSuggestions: some View {
@@ -456,66 +463,97 @@ struct DictionaryTabView: View {
   @Environment(\.locale) private var locale
   @ObservedObject var model: SettingsModel
 
+  @State private var addedID: UUID?
+  @State private var pendingFocusID: UUID?
+  @FocusState private var focusedID: UUID?
+
+  private func revealNewEntry(_ id: UUID) {
+    addedID = id
+    pendingFocusID = id
+  }
+
+  // A LazyVStack may not create a distant row until after scrolling.
+  private func focusIfNew(_ id: UUID) {
+    guard id == pendingFocusID else { return }
+    focusedID = id
+    pendingFocusID = nil
+  }
+
   var body: some View {
-    LinnetSettingsPage(
-      "Dictionary",
-      summary: "Keep personal words, exclusions, and text expansions in one place.",
-      systemImage: "text.book.closed"
-    ) {
-      VStack(alignment: .leading, spacing: 16) {
-        if let message = model.personalValidationMessage(locale: locale) {
-          Label(message, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(.red)
-            .accessibilityLabel(message)
-        } else if model.personalValidationPending {
-          Label("Checking personal dictionary…", systemImage: "hourglass")
-            .foregroundStyle(.secondary)
-        }
-        GroupBox("Personal dictionary") {
-          VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(
-              "Custom words", help: "Value and lowercase Rime code", add: model.addCustomWord)
-            LazyVStack(alignment: .leading, spacing: 8) {
-              ForEach(model.configuration.personalDraft.customWords) { row in
-                HStack {
-                  TextField("Value", text: model.customWordValueBinding(row))
-                  TextField("code", text: model.customWordCodeBinding(row)).frame(width: 170)
-                  removeButton("Remove custom word") { model.removeCustomWord(id: row.id) }
-                }
-              }
-            }
-            Divider()
-            sectionHeader(
-              "Disabled English words", help: "Case-insensitive exact words",
-              add: model.addDisabledWord
-            )
-            LazyVStack(alignment: .leading, spacing: 8) {
-              ForEach(model.configuration.personalDraft.disabledWords, id: \.identifier) { row in
-                HStack {
-                  TextField("word", text: model.disabledWordBinding(row))
-                  removeButton("Remove disabled word") {
-                    model.removeDisabledWord(id: row.identifier)
+    ScrollViewReader { scroll in
+      LinnetSettingsPage(
+        "Dictionary",
+        summary: "Keep personal words, exclusions, and text expansions in one place.",
+        systemImage: "text.book.closed"
+      ) {
+        VStack(alignment: .leading, spacing: 16) {
+          if let message = model.personalValidationMessage(locale: locale) {
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+              .foregroundStyle(.red)
+              .accessibilityLabel(message)
+          } else if model.personalValidationPending {
+            Label("Checking personal dictionary…", systemImage: "hourglass")
+              .foregroundStyle(.secondary)
+          }
+          GroupBox("Personal dictionary") {
+            VStack(alignment: .leading, spacing: 12) {
+              sectionHeader(
+                "Custom words", help: "Value and lowercase Rime code", add: { revealNewEntry(model.addCustomWord()) })
+              LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(model.configuration.personalDraft.customWords) { row in
+                  HStack {
+                    TextField("Value", text: model.customWordValueBinding(row))
+                      .focused($focusedID, equals: row.id)
+                      .onAppear { focusIfNew(row.id) }
+                    TextField("code", text: model.customWordCodeBinding(row)).frame(width: 170)
+                    removeButton("Remove custom word") { model.removeCustomWord(id: row.id) }
                   }
+                  .id(row.id)
                 }
               }
-            }
-            Divider()
-            sectionHeader(
-              "Text Expander", help: "Explicit triggers begin with x;", add: model.addExpansion)
-            LazyVStack(alignment: .leading, spacing: 8) {
-              ForEach(model.configuration.personalDraft.expansions) { row in
-                HStack {
-                  TextField("Expansion", text: model.expansionValueBinding(row))
-                  TextField("x;trigger", text: model.expansionTriggerBinding(row)).frame(width: 170)
-                  removeButton("Remove text expansion") { model.removeExpansion(id: row.id) }
+              Divider()
+              sectionHeader(
+                "Disabled English words", help: "Case-insensitive exact words",
+                add: { revealNewEntry(model.addDisabledWord()) }
+              )
+              LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(model.configuration.personalDraft.disabledWords, id: \.identifier) { row in
+                  HStack {
+                    TextField("word", text: model.disabledWordBinding(row))
+                      .focused($focusedID, equals: row.identifier)
+                      .onAppear { focusIfNew(row.identifier) }
+                    removeButton("Remove disabled word") {
+                      model.removeDisabledWord(id: row.identifier)
+                    }
+                  }
+                  .id(row.identifier)
                 }
               }
-            }
-            Text("Apply Changes is revision-checked and creates an automatic backup.")
-              .font(.callout).foregroundStyle(.secondary)
-          }.padding(8)
+              Divider()
+              sectionHeader(
+                "Text Expander", help: "Explicit triggers begin with x;", add: { revealNewEntry(model.addExpansion()) })
+              LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(model.configuration.personalDraft.expansions) { row in
+                  HStack {
+                    TextField("Expansion", text: model.expansionValueBinding(row))
+                      .focused($focusedID, equals: row.id)
+                      .onAppear { focusIfNew(row.id) }
+                    TextField("x;trigger", text: model.expansionTriggerBinding(row)).frame(width: 170)
+                    removeButton("Remove text expansion") { model.removeExpansion(id: row.id) }
+                  }
+                  .id(row.id)
+                }
+              }
+              Text("Apply Changes is revision-checked and creates an automatic backup.")
+                .font(.callout).foregroundStyle(.secondary)
+            }.padding(8)
+          }
+          .disabled(!model.configuration.canEdit)
         }
-        .disabled(!model.configuration.canEdit)
+      }
+      .onChange(of: addedID) { id in
+        guard let id else { return }
+        scroll.scrollTo(id, anchor: .center)
       }
     }
   }
@@ -620,13 +658,9 @@ struct DataTabView: View {
               || model.operationActive)
         Button("Import…") {
           guard let source = model.choosePortableImportSource(locale: locale) else { return }
-          Task {
-            pendingPortableImport = await model.inspectPortableImport(source)
-          }
+          model.inspectPortableImport(source) { pendingPortableImport = $0 }
         }
-          .disabled(
-            !model.configuration.canPersist || model.operationActive
-              || model.portableInspectionActive)
+          .disabled(!model.canReviewPortable || model.operationActive)
         Spacer()
         Button("Open Data Folder") { model.openDataFolder() }
           .disabled(!model.dataServicesAvailable)

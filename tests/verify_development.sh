@@ -168,6 +168,7 @@ if [[ "${run_rime}" -eq 1 ]]; then
   linnet_test_call tests/verify_chinese_grammar.sh
   linnet_test_call ruby tests/verify_profile_golden.rb
   linnet_test_call tests/verify_chinese_learning_policy.sh
+  linnet_test_call tests/verify_live_appearance_latency.sh
   linnet_test_call tests/verify_rime_runtime.sh
   # The default matrix already owns ExpectAlphanumericComposition. Keep its
   # focused CLI for diagnosis, but do not repeat it in the full gate.

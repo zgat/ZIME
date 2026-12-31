@@ -29,6 +29,7 @@ final class SettingsApplicationDelegate: NSObject, NSApplicationDelegate {
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let model else { return .terminateNow }
+    if model.cancelArchiveInspection() { return .terminateCancel }
     if model.operationActive {
       NSSound.beep()
       return .terminateCancel
@@ -97,21 +98,4 @@ struct LinnetSettingsApp: App {
     .windowResizability(.contentMinSize)
     .commands { CommandGroup(replacing: .newItem) {} }
   }
-}
-
-struct SettingsActiveOperation: Equatable {
-  let kind: SettingsOperationKind
-  var phase: SettingsOperationPhase
-  var cancellationAvailable: Bool
-  var cancellationRequested: Bool
-
-  var cancellable: Bool { cancellationAvailable && !cancellationRequested }
-}
-
-enum SettingsLegacyImportState {
-  case unavailable
-  case checking
-  case none
-  case compatible(SettingsDataCoordinator.LegacyImportCandidate)
-  case failed
 }

@@ -42,6 +42,7 @@ struct ZIMEInstallHelper {
       let version = value["CFBundleShortVersionString"] as? String,
       version.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression) != nil,
       let build = value["CFBundleVersion"] as? String, Int(build) != nil,
+      LinnetSettingsContract.HostInstallation(at: app) != nil,
       try command("/usr/bin/lipo", ["-archs", app.appendingPathComponent("Contents/MacOS/ZIME").path]) == "arm64",
       try info(app.appendingPathComponent("Contents/Applications/Settings.app"))["CFBundleIdentifier"] as? String == bundleID + ".settings" else {
       throw Failure.invalid("App 身份、版本或架构不符合 ZIME 要求")
@@ -59,6 +60,34 @@ struct ZIMEInstallHelper {
       coreVersion: version, applicationSupportDirectory: root.deletingLastPathComponent()) == .healthy else {
       throw Failure.invalid("离线词库或运行数据不完整，请使用完整安装包")
     }
+  }
+
+  /// The transaction has already verified the original App bytes and signature.
+  /// Reuse a surviving process, and never claim recovery on launch success alone.
+  private static func restorePreviousHost(
+    at url: URL, running: () throws -> [NSRunningApplication]
+  ) throws {
+    guard let bundle = Bundle(url: url),
+          let installed = LinnetSettingsContract.HostInstallation(at: url)
+    else { throw Failure.invalid("无法核对旧版本的身份") }
+    func currentHost() throws -> NSRunningApplication? {
+      try running().first { $0.bundleIdentifier == bundleID }
+    }
+    if try currentHost() == nil {
+      _ = try command("/usr/bin/open", ["-g", url.path])
+    }
+    let client = LinnetSettingsTransactionIPC.Client(startingAt: bundle)
+    let deadline = ProcessInfo.processInfo.systemUptime + 12
+    repeat {
+      if let host = try currentHost(), let health = try? client.runningHealth(
+        pid: host.processIdentifier, timeout: 0.5), !host.isTerminated {
+        guard installed.matchesRunningHost(health.productIdentity)
+        else { throw Failure.invalid("运行中的输入法与回滚版本不符") }
+        return
+      }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    throw Failure.invalid("旧版本未能恢复输入服务")
   }
 
   static func run() throws {
@@ -117,7 +146,8 @@ struct ZIMEInstallHelper {
     }
     let previous = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
     let wasSelected = sourceID(previous)?.hasPrefix(bundleID + ".") == true
-    var stopped = false
+    var selectionChanged = false
+    var hostWasRunning = false
     func running() throws -> [NSRunningApplication] {
       let apps = [bundleID, bundleID + ".settings"].flatMap {
         NSRunningApplication.runningApplications(withBundleIdentifier: $0)
@@ -136,14 +166,15 @@ struct ZIMEInstallHelper {
       }
     }
     func quiesce() throws {
-      _ = try running()
+      let active = try running()
       if wasSelected {
         let ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource().takeRetainedValue()
         guard TISSelectInputSource(ascii) == noErr else {
           throw Failure.invalid("请先手动切换到 ABC 等其他输入法")
         }
+        selectionChanged = true
       }
-      stopped = true
+      hostWasRunning = active.contains { $0.bundleIdentifier == bundleID }
       // No force termination: settings may need the user's save/discard choice.
       for app in try running() { _ = app.terminate() }
       let deadline = Date().addingTimeInterval(12)
@@ -155,23 +186,16 @@ struct ZIMEInstallHelper {
     func validateData(_ root: URL) throws {
       try Self.validateData(root, version: version)
     }
-    let result: ZIMEInstallTransaction.Result
-    do {
-      result = try transaction.run(sourceApp: sourceApp, sourceData: sourceData,
-        validateApp: validateApp, validateData: validateData,
-        quiesce: quiesce, assertQuiescent: assertQuiescent)
-    } catch {
-      // Restore selection only after a complete rollback. An interrupted
-      // publication must stay stopped until its retained backup is reviewed.
-      let entries = (try? FileManager.default.contentsOfDirectory(at: inputMethods,
-        includingPropertiesForKeys: nil)) ?? []
-      let interrupted = entries.contains {
-        $0.lastPathComponent.hasPrefix(".zime-install-") &&
-          FileManager.default.fileExists(atPath: $0.appendingPathComponent("in-progress").path)
+    func restoreHost() throws {
+      guard hostWasRunning || selectionChanged else { return }
+      try restorePreviousHost(at: transaction.installed, running: running)
+      if selectionChanged && TISSelectInputSource(previous) != noErr {
+        throw Failure.invalid("原输入法已启动，请手动切换回 ZIME")
       }
-      if stopped && !interrupted && wasSelected { _ = TISSelectInputSource(previous) }
-      throw error
     }
+    let result = try transaction.run(sourceApp: sourceApp, sourceData: sourceData,
+      validateApp: validateApp, validateData: validateData,
+      quiesce: quiesce, assertQuiescent: assertQuiescent, restoreHost: restoreHost)
     print("ZIME \(version) 已安装；用户词频和设置保持不变。")
     print("回退备份：\(result.backup.path)")
     if result.firstInstall {

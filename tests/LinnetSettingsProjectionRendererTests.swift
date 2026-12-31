@@ -13,6 +13,7 @@ struct LinnetSettingsProjectionRendererTests {
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       testDefaultInteractionProjection()
+      try testCapsLockPreference(in: directory)
       testAlphanumericSegmentorProjection()
       testFullPinyinTranspositionProjection()
       testDisplayLearningProjection()
@@ -81,14 +82,41 @@ struct LinnetSettingsProjectionRendererTests {
     }
   }
 
+  private static func testCapsLockPreference(in directory: URL) throws {
+    let settings = directory.appending(path: "caps-lock-preference")
+    try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
+    let previous = Data("""
+      {"schemaVersion":17,"input":{"emojiEnabled":false,"asciiPunctuationDefault":true},"english":{"sentenceCapitalization":true}}
+      """.utf8)
+    try previous.write(to: settings.appending(path: LinnetSettingsDocumentStore.fileName))
+    var document = try LinnetSettingsDocumentStore.load(from: settings)
+    require(LinnetSettingsDocument.currentSchemaVersion == 18 &&
+      document.schemaVersion == LinnetSettingsDocument.currentSchemaVersion &&
+      document.input.capsLockUppercase && !document.input.emojiEnabled &&
+      document.input.asciiPunctuationDefault && document.english.sentenceCapitalization,
+      "migration must preserve existing input choices and the original Caps Lock behavior")
+    for uppercase in [false, true] {
+      document.input.capsLockUppercase = uppercase
+      try LinnetSettingsDocumentStore.write(document, to: settings)
+      let restored = try LinnetSettingsDocumentStore.load(from: settings)
+      require(restored == document, "Caps Lock preference did not survive saving")
+      try LinnetSettingsProjectionRenderer.reconcile(document: restored, to: settings)
+      let projection = try String(contentsOf: settings.appending(
+        path: LinnetSettingsProjectionRenderer.defaultCustomFile), encoding: .utf8)
+      require(projection.contains("\"ascii_composer/good_old_caps_lock\": \(uppercase)") &&
+        projection.contains("\"ascii_composer/switch_key/Shift_L\": inline_ascii") &&
+        projection.contains("\"ascii_composer/switch_key/Shift_R\": inline_ascii"),
+        "Caps Lock preference must override the previous choice and preserve Shift bindings")
+    }
+  }
+
   private static func testThemeFamilyAndAppearanceMapping() {
-    guard LinnetSettingsDocument.currentSchemaVersion == 17,
-      LinnetSettingsDocument.ThemeFamily.allCases.map(\.rawValue) == [
+    guard LinnetSettingsDocument.ThemeFamily.allCases.map(\.rawValue) == [
         "paper_ledger", "moon_jade", "sidecar_slate", "clay_tiles", "mist_jade",
         "native_glass", "ink_cinnabar", "macos",
       ]
     else {
-      fail("the settings codec must publish exactly the eight ordered theme families in schema v14")
+      fail("the settings codec must publish exactly the eight ordered theme families")
     }
     let families: [(LinnetSettingsDocument.ThemeFamily, String)] = [
       (.paperLedger, "linnet_paper"),
@@ -1187,10 +1215,13 @@ struct LinnetSettingsProjectionRendererTests {
 
   private static let coreInteractionProjection = """
     patch:
+      "ascii_composer/good_old_caps_lock": true
       "ascii_composer/switch_key/Caps_Lock": commit_code
       "ascii_composer/switch_key/Shift_L": inline_ascii
       "ascii_composer/switch_key/Shift_R": inline_ascii
       "linnet/recognizer_patterns/zz_code_token": "^(?:(?:www[.]|https?:|ftp[.:]|mailto:|file:).*|(?:[a-z]+[A-Z]|[A-Z][a-z]+[A-Z]|[A-Z]{2,}[a-z]|v[0-9]+|[A-Z][A-Za-z]*[0-9]|[A-Z]{2,}[._/@:+-])[0-9A-Za-z._/@:+?&=%#~-]*)$"
+      "punctuator/digit_separators": "."
+      "punctuator/digit_separator_action": commit
       "punctuator/half_shape/,": { commit: "，" }
       "punctuator/half_shape/.": { commit: "。" }
       "punctuator/half_shape/:": { commit: "：" }

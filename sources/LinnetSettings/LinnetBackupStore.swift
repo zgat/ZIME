@@ -111,6 +111,10 @@ enum LinnetBackupStore {
     let categories: [Category]
     let personal: [PortablePersonalArtifact]
     let learning: [PortableLearningArtifact]
+
+    var coversAllPersonalData: Bool {
+      Category.allCases.allSatisfy { $0.learningSchema != nil || categories.contains($0) }
+    }
   }
 
   struct Replacement: Equatable, Sendable {
@@ -225,6 +229,7 @@ enum LinnetBackupStore {
 
   static func decodePortable(_ data: Data) throws -> PortableArchive {
     guard data.count <= maximumPortableBytes else { throw Failure.documentTooLarge }
+    try Task.checkCancellation()
     let personalCategoryCount = Category.allCases.filter { $0.learningSchema == nil }.count
     do {
       try LinnetPortableJSONBudget.validate(
@@ -241,42 +246,27 @@ enum LinnetBackupStore {
     } catch {
       throw Failure.invalidDocument("JSON")
     }
+    try Task.checkCancellation()
     let archive: PortableArchive
     do {
       archive = try decoder().decode(PortableArchive.self, from: data)
     } catch {
       throw Failure.invalidDocument("JSON")
     }
-    try validate(archive)
+    try Task.checkCancellation()
+    _ = try validate(archive)
     return archive
   }
 
   static func replacement(
-    currentPersonalData: LinnetPersonalData,
+    currentPersonalData: LinnetPersonalData?,
     archive: PortableArchive
   ) throws -> Replacement {
-    try validate(archive)
-
-    var personal = currentPersonalData
-    for artifact in archive.personal {
-      switch artifact.category {
-      case .customWords:
-        personal.customWords = artifact.rows.map {
-          .init(value: $0.value, code: $0.key ?? "")
-        }
-      case .disabledWords:
-        personal.disabledWords = artifact.rows.map { .init(value: $0.value) }
-      case .textExpander:
-        personal.expansions = artifact.rows.map {
-          .init(value: $0.value, trigger: $0.key ?? "")
-        }
-      case .chineseLearning, .chineseModeEnglishLearning, .englishLearning:
-        throw Failure.invalidCategory(artifact.category.rawValue)
-      }
+    guard currentPersonalData != nil || archive.coversAllPersonalData else {
+      throw Failure.invalidCategory("incomplete personal recovery")
     }
-
     return Replacement(
-      personalData: try LinnetPersonalDataStore.normalized(personal),
+      personalData: try validate(archive, preserving: currentPersonalData),
       learning: Dictionary(uniqueKeysWithValues: archive.learning.map { ($0.schema, $0.contents) })
     )
   }
@@ -465,9 +455,11 @@ extension LinnetBackupStore {
     return (manifest, contents, manifestURL)
   }
 
-  static func verifyBackup(at backupDirectory: URL) throws -> BackupManifest {
+  static func verifyBackup(
+    at backupDirectory: URL, checkingCancellation: Bool = false
+  ) throws -> BackupManifest {
     let manifest = try readBackupManifest(at: backupDirectory)
-    try validateBackupArtifacts(manifest, at: backupDirectory)
+    try validateBackupArtifacts(manifest, at: backupDirectory, checkingCancellation: checkingCancellation)
     let stable = backupDirectory.appending(path: "stable", directoryHint: .isDirectory)
     let personalRevision = try backupPersonalRevision(
       at: stable, formatVersion: manifest.formatVersion)
@@ -514,10 +506,11 @@ extension LinnetBackupStore {
 
   static func validateBackupArtifacts(
     _ manifest: BackupManifest,
-    at backupDirectory: URL
+    at backupDirectory: URL,
+    checkingCancellation: Bool = false
   ) throws {
     let actual = try collectBackupArtifacts(
-      backupDirectory, formatVersion: manifest.formatVersion)
+      backupDirectory, formatVersion: manifest.formatVersion, checkingCancellation: checkingCancellation)
     guard Set(actual.map(\.path)).count == actual.count,
       Set(manifest.artifacts.map(\.path)).count == manifest.artifacts.count,
       actual.map(\.path) == manifest.artifacts.map(\.path)
@@ -545,13 +538,15 @@ extension LinnetBackupStore {
   }
 
   static func listBackups(in transactionsRoot: URL) throws -> [BackupRecord] {
+    try Task.checkCancellation()
     guard FileManager.default.fileExists(atPath: transactionsRoot.path) else { return [] }
-    return try backupRecords(in: transactionsRoot, maximumCount: maximumHistoryEntries)
+    return try backupRecords(in: transactionsRoot, maximumCount: maximumHistoryEntries, checkingCancellation: true)
   }
 
   fileprivate static func backupRecords(
     in transactionsRoot: URL,
-    maximumCount: Int
+    maximumCount: Int,
+    checkingCancellation: Bool = false
   ) throws -> [BackupRecord] {
     try requireDirectory(transactionsRoot)
     let entries = try immediateChildren(
@@ -559,7 +554,15 @@ extension LinnetBackupStore {
       maximumCount: maximumCount,
       overflow: .historyTooLarge
     )
-    return entries.map(backupRecord).sorted {
+    // A cancelled history read must never present a verified backup as corrupt.
+    // Retention and deletion rechecks intentionally finish their own validation.
+    let records = try entries.map { entry in
+      if checkingCancellation { try Task.checkCancellation() }
+      let record = backupRecord(entry, checkingCancellation: checkingCancellation)
+      if checkingCancellation { try Task.checkCancellation() }
+      return record
+    }
+    return records.sorted {
       let left = $0.createdAt ?? .distantPast
       let right = $1.createdAt ?? .distantPast
       if left != right { return left > right }
@@ -603,6 +606,17 @@ extension LinnetBackupStore {
   static func snapshotStable(from live: URL, to backup: URL) throws
     -> LinnetPersonalDataStore.Snapshot {
     try requireDirectory(live)
+    let snapshot = try LinnetPersonalDataStore.snapshot(from: live)
+    try preserveStableSources(from: live, to: backup, normalizing: snapshot.data)
+    return snapshot
+  }
+
+  /// Recovery preserves each original file, including legacy settings, even if
+  /// the personal tables cannot be parsed. Only a normal backup fills defaults.
+  static func preserveStableSources(
+    from live: URL, to backup: URL, normalizing data: LinnetPersonalData? = nil
+  ) throws {
+    try requireDirectory(live)
     try requireDirectory(backup)
     guard try immediateChildren(of: backup, maximumCount: 1, overflow: .unsafeArtifact("stable"))
       .isEmpty
@@ -610,66 +624,36 @@ extension LinnetBackupStore {
       throw Failure.unsafeArtifact("stable")
     }
 
-    let snapshot = try LinnetPersonalDataStore.snapshot(from: live)
-    let canonicalURLs = canonicalPersonalFiles.map { live.appending(path: $0) }
-    let canonicalComplete = canonicalURLs.allSatisfy {
-      FileManager.default.fileExists(atPath: $0.path)
-    }
-    for source in canonicalURLs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
-    where FileManager.default.fileExists(atPath: source.path) {
-      _ = try cloneBoundedRegularFile(
-        source,
-        to: backup.appending(path: source.lastPathComponent),
-        limit: stableArtifactLimit(source.lastPathComponent)
-      )
-    }
-    if !canonicalComplete {
-      try LinnetPersonalDataStore.writeBackupNormalization(
-        snapshot.data,
-        to: backup
-      )
-    }
-    let liveDocument = live.appending(path: LinnetSettingsDocumentStore.fileName)
-    if FileManager.default.fileExists(atPath: liveDocument.path) {
-      _ = try cloneBoundedRegularFile(
-        liveDocument,
-        to: backup.appending(path: LinnetSettingsDocumentStore.fileName),
-        limit: LinnetSettingsDocumentStore.maximumDocumentBytes
-      )
-    } else {
-      try LinnetSettingsDocumentStore.write(
-        LinnetSettingsDocumentStore.adoptLegacy(from: live),
-        to: backup
-      )
-    }
-    var copiedBytes = try regularBytes(in: backup, maximumCount: maximumStableFiles)
-
     let candidates = try immediateChildren(
       of: live,
       maximumCount: maximumLiveDirectoryEntries,
       overflow: .unsafeArtifact("live directory entry limit")
     ).filter { url in
       let name = url.lastPathComponent
-      guard !canonicalPersonalFiles.contains(name),
-        name != LinnetSettingsDocumentStore.fileName
-      else { return false }
-      return stableFiles.contains(name) || name.hasSuffix(".custom.yaml")
+      return canonicalPersonalFiles.contains(name) || stableSourceNameIsAllowed(name)
+        || (data == nil && name == LinnetPersonalDataStore.legacyUserSettingsFile)
     }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-    guard candidates.count + canonicalPersonalFiles.count + 1 <= maximumStableFiles else {
+    let names = Set(candidates.map(\.lastPathComponent))
+    let complete = data == nil ? names : names.union(StableLayout.current.requiredFiles)
+    guard complete.count <= maximumStableFiles else {
       throw Failure.artifactTooLarge("stable file count")
     }
+    var copiedBytes = 0
     for source in candidates {
       let name = source.lastPathComponent
-      guard stableSourceNameIsAllowed(name) else { throw Failure.unsafeArtifact(name) }
-      let remaining = maximumBackupBytes - copiedBytes
-      let copied = try cloneBoundedRegularFile(
-        source,
-        to: backup.appending(path: name),
-        limit: min(stableArtifactLimit(name), remaining)
-      )
-      copiedBytes += copied
+      let limit = min(stableArtifactLimit(name), maximumBackupBytes - copiedBytes)
+      _ = try regularFileSize(source, limit: limit)
+      copiedBytes += try cloneBoundedRegularFile(source, to: backup.appending(path: name), limit: limit)
     }
-    return snapshot
+    guard let data, complete != names else { return }
+    if !canonicalPersonalFiles.isSubset(of: names) {
+      try LinnetPersonalDataStore.writeBackupNormalization(data, to: backup)
+    }
+    if !names.contains(LinnetSettingsDocumentStore.fileName) {
+      try LinnetSettingsDocumentStore.write(
+        LinnetSettingsDocumentStore.adoptLegacy(from: live), to: backup)
+    }
+    _ = try regularBytes(in: backup, maximumCount: maximumStableFiles)
   }
 
   /// Copies an already bounded and verified stable directory into an empty
@@ -707,7 +691,8 @@ extension LinnetBackupStore {
   static func cloneUserDictionaries(
     named dictionaries: Set<String>,
     from source: URL,
-    to destination: URL
+    to destination: URL,
+    byteLimit: Int = maximumBackupBytes
   ) throws {
     try requireDirectory(source)
     try requireDirectory(destination)
@@ -728,7 +713,7 @@ extension LinnetBackupStore {
       for file in files {
         copiedBytes += try cloneBoundedRegularFile(
           file, to: target.appending(path: file.lastPathComponent),
-          limit: min(maximumBackupArtifactBytes, maximumBackupBytes - copiedBytes))
+          limit: min(maximumBackupArtifactBytes, byteLimit - copiedBytes))
       }
     }
   }

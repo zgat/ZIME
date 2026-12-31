@@ -37,7 +37,7 @@ struct ZIMEKeyboardShortcutTests {
 
     let legacy = Data(#"{"schemaVersion":15,"english":{"tabBehavior":"smart_complete","translationToggleKey":"tab","translationCommitKey":"enter"}}"#.utf8)
     let migrated = try JSONDecoder().decode(LinnetSettingsDocument.self, from: legacy)
-    require(migrated.schemaVersion == 17 && migrated.shortcuts == .default, "old conflicting Tab defaults did not migrate")
+    require(migrated.schemaVersion == LinnetSettingsDocument.currentSchemaVersion && migrated.shortcuts == .default, "old conflicting Tab defaults did not migrate")
     let customized = Data(#"{"schemaVersion":14,"english":{"tabBehavior":"pass","translationToggleKey":"option_return","translationCommitKey":"space"}}"#.utf8)
     let migratedCustom = try JSONDecoder().decode(LinnetSettingsDocument.self, from: customized)
     require(migratedCustom.shortcuts.switchSourceTranslation == .init(keyCode: 36, modifiers: Shortcut.option)
@@ -58,7 +58,7 @@ struct ZIMEKeyboardShortcutTests {
 
     let previous = Data(#"{"schemaVersion":16,"shortcuts":{"switchSourceTranslation":{"keyCode":48,"modifiers":0},"commitCandidate":{"keyCode":76,"modifiers":0},"smartComplete":null}}"#.utf8)
     let upgraded = try JSONDecoder().decode(LinnetSettingsDocument.self, from: previous)
-    require(upgraded.schemaVersion == 17 && upgraded.shortcuts.commitRawInput == .enter
+    require(upgraded.schemaVersion == LinnetSettingsDocument.currentSchemaVersion && upgraded.shortcuts.commitRawInput == .enter
       && upgraded.shortcuts.smartComplete == nil, "v16 recording or disabled completion was lost")
     let upgradedText = String(decoding: try JSONEncoder().encode(upgraded), as: UTF8.self)
     require(upgradedText.contains("commitRawInput") && !upgradedText.contains("commitCandidate"),

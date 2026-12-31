@@ -31,6 +31,7 @@ struct SettingsContractTests {
           productName: productName
         )
         try testInstalledIdentityAfterUpdate(host: host, settings: settings)
+        try testHostRecoveryIdentity(host: host)
       }
       print("SettingsContractTests: PASS")
     } catch {
@@ -262,6 +263,37 @@ struct SettingsContractTests {
     }
   }
 
+  private static func testHostRecoveryIdentity(host: Bundle) throws {
+    typealias Installation = LinnetSettingsContract.HostInstallation
+    let app = host.bundleURL
+    let file = app.appendingPathComponent("Contents/Resources/ZIMERelease/VERSION.json")
+    let revision = String(repeating: "a", count: 40)
+    let other = LinnetSettingsContract.ProductIdentity(
+      version: "0.2.2", build: 41, revision: String(repeating: "b", count: 40))
+    guard var info = host.infoDictionary else { throw TestFailure.invalidFixture }
+    for (version, build) in [("0.1.16", 17), ("0.1.17", 18), ("0.2.1", 40), ("0.2.2", 41)] {
+      info["CFBundleVersion"] = String(build)
+      info["CFBundleShortVersionString"] = version
+      try writeInfoPlist(at: app, values: info)
+      if build == 17 {
+        guard let old = Installation(at: app), old.matchesRunningHost(nil),
+          !old.matchesRunningHost(other) else { fail("pre-manifest Host could not recover") }
+      } else if Installation(at: app) != nil {
+        fail("missing release file passed preflight for \(version)")
+      }
+      try Data("{}".utf8).write(to: file)
+      guard Installation(at: app) == nil else { fail("invalid release file passed preflight") }
+      let document = ["version": version, "build": String(build), "source_revision": revision]
+      try JSONSerialization.data(withJSONObject: document).write(to: file)
+      guard let installed = Installation(at: app),
+        installed.matchesRunningHost(.init(version: version, build: UInt64(build), revision: revision)),
+        installed.matchesRunningHost(nil) == (build < 41),
+        !installed.matchesRunningHost(other)
+      else { fail("incorrect Host recovery identity check for \(version)") }
+      try FileManager.default.removeItem(at: file)
+    }
+  }
+
   private static func testInstalledIdentityAfterUpdate(host: Bundle, settings: Bundle) throws {
     let running = LinnetSettingsContract.productIdentity(startingAt: host)
     guard var info = host.infoDictionary, running?.build == 7 else {
@@ -274,9 +306,9 @@ struct SettingsContractTests {
     try writeInfoPlist(at: host.bundleURL, values: info)
     let document: [String: Any] = [
       "version": "1.0.1", "build": "8",
-      "source": ["candidate_revision": String(repeating: "b", count: 40)],
+      "source_revision": String(repeating: "b", count: 40),
     ]
-    let releaseURL = host.bundleURL.appendingPathComponent("Contents/Resources/LinnetRelease/VERSION.json")
+    let releaseURL = host.bundleURL.appendingPathComponent("Contents/Resources/ZIMERelease/VERSION.json")
     try JSONSerialization.data(withJSONObject: document).write(to: releaseURL, options: .atomic)
     let installed = LinnetSettingsContract.ProductIdentity(
       version: "1.0.1", build: 8, revision: String(repeating: "b", count: 40))
@@ -571,13 +603,13 @@ struct SettingsContractTests {
       ]
     )
     let releaseDirectory = hostURL.appendingPathComponent(
-      "Contents/Resources/LinnetRelease", isDirectory: true)
+      "Contents/Resources/ZIMERelease", isDirectory: true)
     try FileManager.default.createDirectory(
       at: releaseDirectory, withIntermediateDirectories: true)
     let versionDocument: [String: Any] = [
       "version": "1.0.0",
       "build": "7",
-      "source": ["candidate_revision": String(repeating: "a", count: 40)],
+      "source_revision": String(repeating: "a", count: 40),
     ]
     let versionData = try JSONSerialization.data(withJSONObject: versionDocument)
     try versionData.write(to: releaseDirectory.appendingPathComponent("VERSION.json"))

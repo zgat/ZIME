@@ -161,8 +161,8 @@
         "lua": {
           "repository": "https://github.com/hchunhui/librime-lua.git",
           "ref": "refs/heads/master",
-          "commit": "e4f42df4b6fe12c448926cf6d0a46fe594d92d9f",
-          "tree": "ba5f08ab2e210483917d9f0b233e7ef491e417b9",
+          "commit": "bebfd62163b108f697b8da9fff39194c5c8892a6",
+          "tree": "df8505f09fe8577d8cad7eb2ac1c608303527aff",
           "source_dir": "lua",
           "declared_license": "BSD-3-Clause",
           "license_path": "LICENSE",
@@ -342,8 +342,8 @@
     "rime_wanxiang_data": {
       "repository": "https://github.com/amzxyz/rime-wanxiang-data.git",
       "review_ref": "refs/heads/wanxiang",
-      "commit": "eeff2a4d101981c99def6cb5a569e89f020120b7",
-      "tree": "64f4c1d59a47a4de54f80432d86082f0d3bb9283",
+      "commit": "eec6c4d597d86b2eddf7df744e94e83a42921a6d",
+      "tree": "8b24f327af8802196b475997bb078c13c0caff39",
       "declared_license": "CC-BY-4.0",
       "license_path": "LICENSES/Rime-Wanxiang-Data-CC-BY-4.0.txt",
       "license_sha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
@@ -354,7 +354,7 @@
         {
           "path": "dicts/shici.dict.yaml",
           "bytes": 16425179,
-          "sha256": "30c8491f551484dc17561760b682630c2388c2dffbd49a135fc95efb2aed7b03"
+          "sha256": "f261b39fadf9a8889548bec72fc738d85ed7533b37940737ed90c34c50194a3b"
         },
         {
           "path": "dicts/yixue.dict.yaml",

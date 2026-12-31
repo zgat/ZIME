@@ -8,10 +8,10 @@
 
 import Foundation
 
-/// Canonical settings document (schema v17). ZIME's bilingual layout defaults
+/// Canonical settings document (schema v18). ZIME's bilingual layout defaults
 /// are projected over the bundled Rime distribution without modifying its data.
 struct LinnetSettingsDocument: Codable, Equatable, Sendable {
-  static let currentSchemaVersion = 17
+  static let currentSchemaVersion = 18
 
   var schemaVersion: Int
   var appearance: Appearance
@@ -436,6 +436,7 @@ extension LinnetSettingsDocument {
     var traditionalChinese: Bool
     var asciiPunctuationDefault: Bool
     var singleCharacterSearchDefault: Bool
+    var capsLockUppercase: Bool
     var chineseLearningPolicy: ChineseLearningPolicy
     var pinyinReverseTrigger: PinyinReverseTrigger
 
@@ -455,6 +456,7 @@ extension LinnetSettingsDocument {
       traditionalChinese: Bool,
       asciiPunctuationDefault: Bool,
       singleCharacterSearchDefault: Bool = false,
+      capsLockUppercase: Bool = true,
       chineseLearningPolicy: ChineseLearningPolicy = .enhanced,
       pinyinReverseTrigger: PinyinReverseTrigger
     ) {
@@ -463,6 +465,7 @@ extension LinnetSettingsDocument {
       self.traditionalChinese = traditionalChinese
       self.asciiPunctuationDefault = asciiPunctuationDefault
       self.singleCharacterSearchDefault = singleCharacterSearchDefault
+      self.capsLockUppercase = capsLockUppercase
       self.chineseLearningPolicy = chineseLearningPolicy
       self.pinyinReverseTrigger = pinyinReverseTrigger
     }
@@ -489,6 +492,10 @@ extension LinnetSettingsDocument {
       singleCharacterSearchDefault =
         try container.decodeIfPresent(Bool.self, forKey: .singleCharacterSearchDefault)
         ?? Input.default.singleCharacterSearchDefault
+      // Older ZIME releases let macOS apply the Caps Lock state to letters.
+      capsLockUppercase =
+        try container.decodeIfPresent(Bool.self, forKey: .capsLockUppercase)
+        ?? Input.default.capsLockUppercase
       if container.contains(.chineseLearningPolicy) {
         let learningValue = try? container.decode(
           String.self, forKey: .chineseLearningPolicy)
