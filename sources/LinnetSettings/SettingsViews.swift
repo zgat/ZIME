@@ -482,6 +482,26 @@ struct DictionaryTabView: View {
       }
   }
 
+  private var dictionaryHeader: some View {
+    HStack(spacing: 10) {
+      Text("Personal dictionary")
+        .fixedSize()
+      // Keep the editor in place while the draft is being validated.
+      if let message = model.personalValidationMessage(locale: locale) {
+        Label(message, systemImage: "exclamationmark.triangle.fill")
+          .font(.callout)
+          .foregroundStyle(.red)
+          .accessibilityLabel(message)
+      } else {
+        Label("Checking personal dictionary…", systemImage: "hourglass")
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .opacity(model.personalValidationPending ? 1 : 0)
+          .accessibilityHidden(!model.personalValidationPending)
+      }
+    }
+  }
+
   var body: some View {
     ScrollViewReader { scroll in
       LinnetSettingsPage(
@@ -489,64 +509,56 @@ struct DictionaryTabView: View {
         summary: "Keep personal words, exclusions, and text expansions in one place.",
         systemImage: "text.book.closed"
       ) {
-        VStack(alignment: .leading, spacing: 16) {
-          if let message = model.personalValidationMessage(locale: locale) {
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-              .foregroundStyle(.red)
-              .accessibilityLabel(message)
-          } else if model.personalValidationPending {
-            Label("Checking personal dictionary…", systemImage: "hourglass")
-              .foregroundStyle(.secondary)
-          }
-          GroupBox("Personal dictionary") {
-            VStack(alignment: .leading, spacing: 12) {
-              sectionHeader(
-                "Custom words", help: "Value and lowercase Rime code", add: { pendingFocusID = model.addCustomWord() })
-              LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(model.configuration.personalDraft.customWords) { row in
-                  HStack {
-                    entryField("Value", text: model.customWordValueBinding(row), id: row.id)
-                    TextField("code", text: model.customWordCodeBinding(row)).frame(width: 170)
-                    removeButton("Remove custom word") { model.removeCustomWord(id: row.id) }
-                  }
-                  .id(row.id)
+        GroupBox {
+          VStack(alignment: .leading, spacing: 12) {
+            sectionHeader(
+              "Custom words", help: "Value and lowercase Rime code", add: { pendingFocusID = model.addCustomWord() })
+            LazyVStack(alignment: .leading, spacing: 8) {
+              ForEach(model.configuration.personalDraft.customWords) { row in
+                HStack {
+                  entryField("Value", text: model.customWordValueBinding(row), id: row.id)
+                  TextField("code", text: model.customWordCodeBinding(row)).frame(width: 170)
+                  removeButton("Remove custom word") { model.removeCustomWord(id: row.id) }
                 }
+                .id(row.id)
               }
-              Divider()
-              sectionHeader(
-                "Disabled English words", help: "Case-insensitive exact words",
-                add: { pendingFocusID = model.addDisabledWord() }
-              )
-              LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(model.configuration.personalDraft.disabledWords, id: \.identifier) { row in
-                  HStack {
-                    entryField("word", text: model.disabledWordBinding(row), id: row.identifier)
-                    removeButton("Remove disabled word") {
-                      model.removeDisabledWord(id: row.identifier)
-                    }
+            }
+            Divider()
+            sectionHeader(
+              "Disabled English words", help: "Case-insensitive exact words",
+              add: { pendingFocusID = model.addDisabledWord() }
+            )
+            LazyVStack(alignment: .leading, spacing: 8) {
+              ForEach(model.configuration.personalDraft.disabledWords, id: \.identifier) { row in
+                HStack {
+                  entryField("word", text: model.disabledWordBinding(row), id: row.identifier)
+                  removeButton("Remove disabled word") {
+                    model.removeDisabledWord(id: row.identifier)
                   }
-                  .id(row.identifier)
                 }
+                .id(row.identifier)
               }
-              Divider()
-              sectionHeader(
-                "Text Expander", help: "Explicit triggers begin with x;", add: { pendingFocusID = model.addExpansion() })
-              LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(model.configuration.personalDraft.expansions) { row in
-                  HStack {
-                    entryField("Expansion", text: model.expansionValueBinding(row), id: row.id)
-                    TextField("x;trigger", text: model.expansionTriggerBinding(row)).frame(width: 170)
-                    removeButton("Remove text expansion") { model.removeExpansion(id: row.id) }
-                  }
-                  .id(row.id)
+            }
+            Divider()
+            sectionHeader(
+              "Text Expander", help: "Explicit triggers begin with x;", add: { pendingFocusID = model.addExpansion() })
+            LazyVStack(alignment: .leading, spacing: 8) {
+              ForEach(model.configuration.personalDraft.expansions) { row in
+                HStack {
+                  entryField("Expansion", text: model.expansionValueBinding(row), id: row.id)
+                  TextField("x;trigger", text: model.expansionTriggerBinding(row)).frame(width: 170)
+                  removeButton("Remove text expansion") { model.removeExpansion(id: row.id) }
                 }
+                .id(row.id)
               }
-              Text("Apply Changes is revision-checked and creates an automatic backup.")
-                .font(.callout).foregroundStyle(.secondary)
-            }.padding(8)
-          }
-          .disabled(!model.configuration.canEdit)
+            }
+            Text("Apply Changes is revision-checked and creates an automatic backup.")
+              .font(.callout).foregroundStyle(.secondary)
+          }.padding(8)
+        } label: {
+          dictionaryHeader
         }
+        .disabled(!model.configuration.canEdit)
       }
       .onChange(of: pendingFocusID) { id in
         guard let id else { return }

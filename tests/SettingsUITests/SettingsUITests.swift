@@ -693,6 +693,7 @@ final class SettingsUITests: XCTestCase {
         predicate: NSPredicate(format: "isHittable == true"), object: added)
       XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 3), .completed,
         "Add did not reveal \(fieldLabel)")
+      let fieldY = added.frame.minY
       // Typing through the application must reach the new field without a click.
       let typed = "entry\(offset)"
       app.typeText(typed)
@@ -701,6 +702,12 @@ final class SettingsUITests: XCTestCase {
       XCTAssertEqual(XCTWaiter.wait(for: [edited], timeout: 3), .completed,
         "Add did not focus \(fieldLabel). \(added.debugDescription)")
       XCTAssertTrue(app.scrollViews["settings.page.scroll"].firstMatch.frame.contains(added.frame))
+      if fieldLabel == "Value", originalCount == 0, offset == 0 {
+        // The first draft starts blank. Typing the value alone raises the
+        // missing-code warning without inserting a row above the editor.
+        XCTAssertEqual(added.frame.minY, fieldY, accuracy: 3,
+          "Validation shifted the first dictionary field while typing")
+      }
     }
     XCTAssertEqual(fields.count, originalCount + 3)
 
