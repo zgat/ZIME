@@ -9,6 +9,7 @@ struct LinnetSettingsAppearancePreviewTests {
   @MainActor static func main() {
     ZIMEAppearanceContractTests.run()
     testCloudThemeRecognition()
+    testPairedCloudThemeRecognition()
     testBundledThemeSourceIsComplete()
     testCatalogOwnsThemePairs()
     testThemeProjectionReadsTheCanonicalSource()
@@ -62,25 +63,54 @@ struct LinnetSettingsAppearancePreviewTests {
       do {
         try png.write(to: URL(fileURLWithPath: "build/settings-theme-preview-\(appearance.rawValue)-\(Int(width)).png"))
       } catch { fail("cannot save rendered theme evidence: \(error)") }
-      let text = themeCandidateText(in: image, widthInPoints: width)
-      let samples = text.components(separatedBy: "输入").count - 1
-      if samples < 16 {
+      let missing = unreadableSamples(in: image, width: Int(width))
+      if !missing.isEmpty {
         // Failed hosted jobs discard local files; retain the synthetic fixture
         // in their existing log without introducing another artifact uploader.
         print("LINNET_THEME_PREVIEW_FAILURE_PNG_BASE64=\(png.base64EncodedString())")
-      }
-      if samples < 16 {
-        failures.append("\(appearance) \(width)pt theme picker must show a readable Light/Dark candidate for all eight themes; found \(samples): \(text)")
+        failures.append("\(appearance) \(width)pt unreadable theme samples: \(missing)")
       }
     }
     return failures
   }
 
+  // Fixed layout for the two tested widths, in points from the top left.
+  // Include just the selected Chinese text, excluding the index, English
+  // gloss and unselected row. Each of the 16 positions must pass on its own.
+  private static func sampleRect(_ sample: Int, width: Int) -> CGRect {
+    let columns = width == 680 ? 3 : 4
+    let card = sample / 2
+    let stride = Double(width - 48) / Double(columns)
+    let x = 72 + Int((Double(card % columns) * stride).rounded())
+    let y = 82 + 165 * (card / columns) + 62 * (sample % 2)
+    return CGRect(x: x, y: y, width: 37, height: 22)
+  }
+
+  private static func readSample(_ sample: Int, in image: CGImage, width: Int) -> String {
+    let scale = CGFloat(image.width) / CGFloat(width)
+    let rect = sampleRect(sample, width: width)
+      .applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+    guard CGRect(x: 0, y: 0, width: image.width, height: image.height).contains(rect),
+      let crop = image.cropping(to: rect) else { return "<clipped>" }
+    return recognize(crop, pixelWidth: 37 * 5, languages: ["zh-Hans"])
+  }
+
+  private static func unreadableSamples(in image: CGImage, width: Int) -> [String] {
+    (0..<16).compactMap { sample in
+      let text = readSample(sample, in: image, width: width)
+      guard text != "输入" else { return nil }
+      return "card \(sample / 2 + 1) \(sample.isMultiple(of: 2) ? "light" : "dark") '\(text)'"
+    }
+  }
+
+  // Preserve the original seven-theme, single-line cloud regression.
   private static func themeCandidateText(in image: CGImage, widthInPoints: CGFloat) -> String {
-    // OCR observes one fixed 2 px/pt sRGB representation, independent of the
-    // host display's backing scale and bitmap color space. Keep the original
-    // capture as evidence; do not retry OCR or accept a lower sample count.
-    let width = Int((widthInPoints * 2).rounded())
+    recognize(image, pixelWidth: Int((widthInPoints * 2).rounded()), languages: ["zh-Hans", "en-US"])
+  }
+
+  // One top result per observation, one pass per region. Do not inject the
+  // expected word into Vision or retry with alternate recognition settings.
+  private static func recognize(_ image: CGImage, pixelWidth width: Int, languages: [String]) -> String {
     let height = Int((CGFloat(image.height) * CGFloat(width) / CGFloat(image.width)).rounded())
     guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
       let context = CGContext(data: nil, width: width, height: height,
@@ -91,12 +121,44 @@ struct LinnetSettingsAppearancePreviewTests {
     context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
     guard let recognitionImage = context.makeImage() else { fail("OCR image is empty") }
     let request = VNRecognizeTextRequest()
-    request.recognitionLanguages = ["zh-Hans", "en-US"]
+    request.recognitionLanguages = languages
     request.recognitionLevel = .accurate
     do {
       try VNImageRequestHandler(cgImage: recognitionImage).perform([request])
     } catch { fail("theme preview OCR unavailable: \(error)") }
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined()
+  }
+
+  private static func testPairedCloudThemeRecognition() {
+    // Original macOS 26 capture from run 52893987593. Whole-page OCR
+    // misread the Clear Blue dark candidate as 葡入 despite intact pixels.
+    let url = URL(fileURLWithPath: "tests/fixtures/settings-theme-cloud-light-680.png")
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+      image.width == 680, image.height == 651
+    else { fail("cannot read the paired cloud theme fixture") }
+    let missing = unreadableSamples(in: image, width: 680)
+    require(missing.isEmpty, "cloud fixture has unreadable candidates: \(missing)")
+    for sample in 0..<16 {
+      // Alter only one character, alternating between the first and second.
+      // The other 15 positions cannot compensate for the missing character.
+      guard let context = CGContext(data: nil, width: image.width, height: image.height,
+        bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { fail("cannot create paired theme regression image") }
+      context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      let rect = sampleRect(sample, width: 680)
+      context.setFillColor(CGColor(gray: 0, alpha: 1))
+      context.fill(CGRect(x: rect.minX + (sample.isMultiple(of: 2) ? 0 : 17),
+        y: CGFloat(image.height) - rect.maxY, width: 19, height: rect.height))
+      guard let erased = context.makeImage() else { fail("empty missing-character image") }
+      require(readSample(sample, in: erased, width: 680) != "输入",
+        "OCR accepted a missing character at sample \(sample)")
+    }
+    guard let clipped = image.cropping(to: CGRect(x: 0, y: 0, width: 680, height: 480))
+    else { fail("cannot clip paired cloud fixture") }
+    require(unreadableSamples(in: clipped, width: 680).count == 2, "clipped last row was not rejected")
+    print("Paired theme OCR: PASS (16 independent samples, 16 missing characters and clipped row rejected)")
   }
 
   private static func testCloudThemeRecognition() {
