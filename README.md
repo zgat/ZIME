@@ -3,7 +3,7 @@
 面向 Apple Silicon、macOS 13 及以上版本的本地优先双语输入法。
 输入中文看英文释义，输入英文看中文释义；译文默认只在候选框展示，主动切换并选中后才会上屏。
 
-[下载 0.2.1 开发预览](https://github.com/zgat/ZIME/releases/tag/v0.2.1) ·
+[下载 0.2.2 开发预览](https://github.com/zgat/ZIME/releases/tag/v0.2.2) ·
 [安装说明](docs/ZIME-INSTALL.md) · [更新日志](CHANGELOG.md)
 
 ![中英文候选与逐行释义](resources/readme/bilingual-features.png)
@@ -24,7 +24,7 @@
 | 空格 | 上屏当前高亮候选，原文／译文均支持 |
 | `Option-Tab` | 智能补全 |
 | 轻按 `Shift` | 切换中文／智能英文，保留正在输入的内容，不上屏 |
-| `Caps Lock` | 切换原始 ASCII 输入 |
+| `Caps Lock` | 切换原始 ASCII 输入，可在「设置 → 输入」中关闭「Caps Lock 同时锁定大写」 |
 | `-` / `=` / `+` | 上一页／下一页，到首尾页停留 |
 
 原文提交、原文／译文切换和智能补全的快捷键可在设置中直接录入；也支持鼠标点击选词。
@@ -78,7 +78,7 @@ GitHub 自动生成的 Source code ZIP/TAR 是源码，不是安装包。
 
 ## 更新公告
 
-- **开发中** 优化英文句首大写和小数输入，支持自定义词同码多词。个人词表损坏后可从已验证备份恢复。[详情](CHANGELOG.md)
+- **0.2.2** 中文模式可直接输入小数。优化英文句首大写，支持自定义词同码多词和损坏词表恢复。完整包更新诗词读音。[详情](docs/releases/ZIME-0.2.2.md)
 - **0.2.1** 更新万象 Base 词库，补充地名、人名和多音词读音。请用完整 ZIP 或 PKG 获取新词库。[详情](docs/releases/ZIME-0.2.1.md)
 - **0.2.0** 升级至 librime 1.19.0，自动重建旧拼音索引，优化中英混输学习。完整包更新 OpenCC 简繁转换表。[详情](docs/releases/ZIME-0.2.0.md)
 - **0.1.29** 更新万象 Base、LTS 模型和本地释义，修复繁体分段选词学习、英文补全与会话恢复。请用完整包更新全部数据。[详情](docs/releases/ZIME-0.1.29.md)
