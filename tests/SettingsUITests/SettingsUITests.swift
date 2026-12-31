@@ -25,8 +25,12 @@ final class SettingsUITests: XCTestCase {
   func testColdHostOpenBringsSettingsToForeground() async throws {
     let settingsURL = settingsApplicationURL().resolvingSymlinksInPath().standardizedFileURL
     try await terminateIsolatedSettings(at: settingsURL)
+    // Terminating the launcher before observing activation can change the
+    // frontmost application on macOS 15. Keep it alive through all checks.
+    let launcher = launchForegroundFixture()
+    defer { launcher.terminate() }
     let runningApplication = try await openSettingsWithoutActivation(
-      at: settingsURL)
+      at: settingsURL, from: launcher)
     // The build also contains a standalone Settings.app with this bundle ID.
     // Observe the exact embedded app opened above, as launchSettings does.
     let app = XCUIApplication(url: settingsURL)
@@ -37,12 +41,13 @@ final class SettingsUITests: XCTestCase {
       settingsURL,
       "Host-like open substituted a different Settings bundle")
 
-    for _ in 0..<50 where !runningApplication.isActive {
-      try await Task.sleep(nanoseconds: 100_000_000)
-    }
-    XCTAssertTrue(
-      runningApplication.isActive,
-      "Settings did not activate itself after the Host opened it without activation")
+    let activated = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "isActive == true"), object: runningApplication)
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [activated], timeout: 5), .completed,
+      "Settings did not activate itself after the Host opened it without activation. "
+        + "Opened PID=\(runningApplication.processIdentifier), "
+        + "settings state=\(app.state.rawValue), launcher state=\(launcher.state.rawValue)")
     XCTAssertTrue(
       app.windows.firstMatch.waitForExistence(timeout: 5),
       "No window for embedded Settings at \(settingsURL.path), "
@@ -66,7 +71,9 @@ final class SettingsUITests: XCTestCase {
       object: window)
     XCTAssertEqual(XCTWaiter.wait(for: [minimized], timeout: 3), .completed)
 
-    _ = try await openSettingsWithoutActivation(at: settingsApplicationURL())
+    let launcher = launchForegroundFixture(environment: app.launchEnvironment)
+    defer { launcher.terminate() }
+    _ = try await openSettingsWithoutActivation(at: settingsApplicationURL(), from: launcher)
     let restored = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "isHittable == true"),
       object: window)
@@ -81,20 +88,8 @@ final class SettingsUITests: XCTestCase {
     let app = try launchSettings()
     defer { app.terminate() }
 
-    // Exercise a real second application, not a panel in background XCTRunner.
-    let foregroundURL = Bundle.main.bundleURL.deletingLastPathComponent()
-      .appending(path: "ForegroundFixture.app", directoryHint: .isDirectory)
-    XCTAssertEqual(Bundle(url: foregroundURL)?.bundleIdentifier,
-      "com.zime.inputmethod.ZIME.local-build.foreground")
-    let coveringApp = XCUIApplication(url: foregroundURL)
-    coveringApp.launchEnvironment = app.launchEnvironment
-    coveringApp.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
-    coveringApp.launch()
+    let coveringApp = launchForegroundFixture(environment: app.launchEnvironment)
     defer { coveringApp.terminate() }
-    XCTAssertTrue(coveringApp.windows.firstMatch.waitForExistence(timeout: 5))
-    XCTAssertEqual(
-      coveringApp.state, .runningForeground,
-      "The separate foreground fixture did not become active")
 
     let settings = try XCTUnwrap(
       NSRunningApplication.runningApplications(
@@ -111,7 +106,7 @@ final class SettingsUITests: XCTestCase {
       "The controlled fixture did not cover Settings"
     )
 
-    _ = try await openSettingsWithoutActivation(at: settingsApplicationURL())
+    _ = try await openSettingsWithoutActivation(at: settingsApplicationURL(), from: coveringApp)
     let raised = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "isActive == true"),
       object: settings
@@ -390,10 +385,13 @@ final class SettingsUITests: XCTestCase {
       }
     }
 
-    let clearLearning = app.menuButtons["Clear Learning"]
+    // The same SwiftUI Menu is a pop-up button on macOS 15.
+    let menu = app.menuButtons["Clear Learning"]
+    let clearLearning = menu.exists ? menu : app.popUpButtons["Clear Learning"]
     try reveal(clearLearning, named: "Clear Learning", in: app)
+    XCTAssertTrue(clearLearning.isEnabled)
     for option in ["Chinese…", "English…", "Chinese and English…"] {
-      clearLearning.click()
+      clearLearning.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
       let item = app.menuItems[option]
       XCTAssertTrue(item.waitForExistence(timeout: 3))
       item.click()
@@ -503,17 +501,25 @@ final class SettingsUITests: XCTestCase {
   }
 
   @MainActor
-  private func openSettingsWithoutActivation(
-    at settingsURL: URL
-  ) async throws -> NSRunningApplication {
+  private func launchForegroundFixture(environment: [String: String] = [:]) -> XCUIApplication {
     let fixtureURL = Bundle.main.bundleURL.deletingLastPathComponent()
       .appending(path: "ForegroundFixture.app", directoryHint: .isDirectory)
+    XCTAssertEqual(Bundle(url: fixtureURL)?.bundleIdentifier,
+      "com.zime.inputmethod.ZIME.local-build.foreground")
     let launcher = XCUIApplication(url: fixtureURL)
-    let wasRunning = launcher.state != .notRunning
-    if !wasRunning {
-      launcher.launch()
-    }
-    defer { if !wasRunning { launcher.terminate() } }
+    launcher.launchEnvironment = environment
+    launcher.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+    launcher.launch()
+    XCTAssertTrue(launcher.windows.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertEqual(launcher.state, .runningForeground,
+      "The separate foreground fixture did not become active")
+    return launcher
+  }
+
+  @MainActor
+  private func openSettingsWithoutActivation(
+    at settingsURL: URL, from launcher: XCUIApplication
+  ) async throws -> NSRunningApplication {
     let openButton = launcher.buttons["Open Settings"]
     XCTAssertTrue(openButton.waitForExistence(timeout: 5))
     openButton.click()
