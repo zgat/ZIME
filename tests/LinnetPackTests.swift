@@ -114,6 +114,7 @@ struct LinnetPackTests {
         let staged = try registry.verifyAndStagePack(
           package: deltaFile, artifact: artifact, transfer: artifact.transfer(from: base))
         require(artifact.matches(staged), "reconstructed pack did not satisfy the canonical target")
+        try requireReadOnlyPack(registry.rootDirectory.appending(path: staged.relativePath))
         require(try LinnetDirectoryDelta.digest(baseRoot) == before, "delta mutated the installed base")
         let repeated = try registry.verifyAndStagePack(
           package: deltaFile, artifact: artifact, transfer: artifact.transfer(from: base))
@@ -212,13 +213,22 @@ struct LinnetPackTests {
       let active = try registry.verifyAndStagePack(package: package, artifact: try catalogArtifact(package), transfer: .complete)
       let installed = registry.rootDirectory.appending(path: active.relativePath)
       let declaredParent = installed.appending(path: "build", directoryHint: .isDirectory)
-      let replacement = installed.appending(
+      let directoryMode = try FileManager.default.attributesOfItem(atPath: declaredParent.path)
+      require((directoryMode[.posixPermissions] as? NSNumber)?.intValue == 0o555,
+        "nested pack directory did not remain read-only")
+      let replacement = registry.rootDirectory.appending(
         path: "declared-parent-replacement", directoryHint: .isDirectory)
       try FileManager.default.setAttributes(
         [.posixPermissions: 0o700], ofItemAtPath: installed.path)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o700], ofItemAtPath: declaredParent.path)
       try FileManager.default.moveItem(at: declaredParent, to: replacement)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o555], ofItemAtPath: replacement.path)
       try FileManager.default.createSymbolicLink(
         atPath: declaredParent.path, withDestinationPath: replacement.path)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o555], ofItemAtPath: installed.path)
 
       requireRegistryFailure(.invalidActiveState) {
         _ = try registry.verifyAndStagePack(package: package, artifact: try catalogArtifact(package), transfer: .complete)
@@ -269,6 +279,15 @@ struct LinnetPackTests {
     }
   }
 
+  private static func requireReadOnlyPack(_ root: URL) throws {
+    for (url, expected) in [(root, 0o555), (root.appending(path: "manifest.json"), 0o444),
+                            (root.appending(path: "linnet_en.dict.yaml"), 0o444)] {
+      let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+      require((attributes[.posixPermissions] as? NSNumber)?.intValue == expected,
+        "incorrect permissions for \(url.lastPathComponent)")
+    }
+  }
+
   private static func validCatalogSelectedPackStagesThroughRegistry() throws {
     try withFixture { registry in
       let package = registry.downloadsDirectory.appending(path: "english.linnetpack")
@@ -277,6 +296,7 @@ struct LinnetPackTests {
       require(active.kind == .english, "kind")
       require(active.version == "2026.08.1", "version")
       let installed = registry.rootDirectory.appending(path: active.relativePath)
+      try requireReadOnlyPack(installed)
       require(
         try Data(contentsOf: installed.appending(path: "linnet_en.dict.yaml"))
           == Data("hello".utf8),

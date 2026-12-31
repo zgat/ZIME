@@ -296,7 +296,7 @@ extension LinnetDataRegistry {
     return expectedPack
   }
 
-  func makeImmutable(_ directory: URL) throws {
+  func makeImmutable(_ directory: URL, rootMode: Int = 0o555) throws {
     let contents = try FileManager.default.contentsOfDirectory(
       at: directory,
       includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
@@ -309,7 +309,7 @@ extension LinnetDataRegistry {
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: entry.path)
       }
     }
-    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+    try FileManager.default.setAttributes([.posixPermissions: rootMode], ofItemAtPath: directory.path)
   }
 
   /// Manifest encodings differ between the initial PKG and signed transport.
@@ -430,6 +430,7 @@ extension LinnetDataRegistry {
     }
 
     let partial = kindRoot.appending(path: ".\(identity).partial-\(UUID().uuidString)", directoryHint: .isDirectory)
+    var cleanup = partial
     do {
       let manifest: LinnetPackContract.Manifest, manifestData: Data
       switch transfer {
@@ -454,12 +455,17 @@ extension LinnetDataRegistry {
       guard artifact.matches(active) else {
         throw LinnetPackContract.Failure.invalidManifest("catalog artifact identity")
       }
-      try makeImmutable(partial)
+      // macOS 15 requires write permission on the directory being renamed.
+      // Seal all children first. Only the root of this private fixture stays
+      // writable until the move, including when a delta restored mode 0555.
+      try makeImmutable(partial, rootMode: 0o700)
       try FileManager.default.moveItem(at: partial, to: final)
+      cleanup = final
+      try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: final.path)
       return active
     } catch {
-      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: partial.path)
-      try? FileManager.default.removeItem(at: partial)
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cleanup.path)
+      try? FileManager.default.removeItem(at: cleanup)
       throw error
     }
   }
