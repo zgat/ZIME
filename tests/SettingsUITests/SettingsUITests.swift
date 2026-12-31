@@ -369,7 +369,7 @@ final class SettingsUITests: XCTestCase {
     XCTAssertFalse(app.buttons["Check Again"].exists)
     XCTAssertFalse(app.popUpButtons["settings.data.downloadSource"].exists)
 
-    try expandDisclosure("Manual recovery & transfer", in: app)
+    try expandDisclosure(.manual, in: app)
 
     try selectEachPopUpOption([
       "Keep latest 10 verified backups",
@@ -383,6 +383,7 @@ final class SettingsUITests: XCTestCase {
         "Disabled words",
         "Text Expander",
         "Chinese learning",
+        "English words learned in Chinese mode",
         "English learning",
       ] {
         try clickCheckBox(label, in: app)
@@ -416,7 +417,7 @@ final class SettingsUITests: XCTestCase {
       try cancelConfirmation("Restore this verified backup?", in: app)
     }
 
-    try expandDisclosure("Diagnostics", in: app)
+    try expandDisclosure(.diagnostics, in: app)
     let refresh = app.buttons["Refresh"]
     try reveal(refresh, named: "Refresh", in: app)
     try waitUntilEnabled(refresh, timeout: 10)
@@ -449,20 +450,8 @@ final class SettingsUITests: XCTestCase {
     XCTAssertTrue(app.links["settings.data.zimeReleases"].exists)
     XCTAssertFalse(app.descendants(matching: .any)["settings.data.coreUpdate"].exists)
 
-    let rows: [(group: String, hiddenControl: XCUIElement)] = [
-      ("Manual recovery & transfer", app.buttons["Import Existing"]),
-      ("Diagnostics", app.buttons["Copy Report"]),
-    ]
-    for row in rows {
-      let disclosure = app.buttons[row.group]
-      try reveal(disclosure, named: row.group, in: app)
-      XCTAssertFalse(
-        row.hiddenControl.exists,
-        "\(row.group) was expanded before the user requested it")
-      try expandDisclosure(row.group, in: app)
-      XCTAssertTrue(
-        row.hiddenControl.waitForExistence(timeout: 3),
-        "\(row.group) did not reveal its existing controls")
+    for group in DataDisclosure.allCases {
+      try expandDisclosure(group, in: app)
     }
   }
 
@@ -578,16 +567,29 @@ final class SettingsUITests: XCTestCase {
     XCTFail("Settings tab is unavailable: \(name)")
   }
 
+  private enum DataDisclosure: String, CaseIterable {
+    case manual = "Manual recovery & transfer"
+    case diagnostics = "Diagnostics"
+
+    var identifier: String {
+      self == .manual ? "settings.data.manualDisclosure" : "settings.data.diagnosticsDisclosure"
+    }
+
+    var childButton: String { self == .manual ? "Import Existing" : "Copy Report" }
+  }
+
   @MainActor
-  private func expandDisclosure(_ name: String, in app: XCUIApplication) throws {
-    let control = app.buttons[name]
-    try reveal(control, named: name, in: app)
-    control.click()
-    let expanded = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "value == %@", "Expanded"), object: control)
-    XCTAssertEqual(
-      XCTWaiter.wait(for: [expanded], timeout: 3), .completed,
-      "Disclosure did not expand after clicking its header: \(name)")
+  private func expandDisclosure(_ group: DataDisclosure, in app: XCUIApplication) throws {
+    // SwiftUI exposes the header as a disclosure triangle on macOS 26 and
+    // as a button on earlier systems. Exercise the header away from its arrow.
+    let triangle = app.descendants(matching: .disclosureTriangle)[group.identifier]
+    let control = triangle.exists ? triangle : app.buttons[group.rawValue]
+    try reveal(control, named: group.rawValue, in: app)
+    let child = app.buttons[group.childButton]
+    XCTAssertFalse(child.exists, "\(group.rawValue) was expanded before the user requested it")
+    control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    XCTAssertTrue(child.waitForExistence(timeout: 3),
+      "\(group.rawValue) did not reveal \(group.childButton) after clicking its header")
   }
 
   @MainActor
@@ -631,7 +633,7 @@ final class SettingsUITests: XCTestCase {
     let cancel = sheet.buttons["Cancel"].firstMatch
     XCTAssertTrue(cancel.waitForExistence(timeout: 3))
     cancel.click()
-    XCTAssertFalse(sheet.waitForExistence(timeout: 3))
+    try waitForDismissal(sheet, named: title)
   }
 
   @MainActor
@@ -651,7 +653,15 @@ final class SettingsUITests: XCTestCase {
       cancel.waitForExistence(timeout: 3),
       "Unexpected file panel for: \(title)")
     cancel.click()
-    XCTAssertFalse(panel.waitForExistence(timeout: 3))
+    try waitForDismissal(panel, named: title)
+  }
+
+  @MainActor
+  private func waitForDismissal(_ element: XCUIElement, named name: String) throws {
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: element)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 3), .completed,
+      "\(name) did not close after cancellation")
   }
 
   @MainActor
@@ -689,7 +699,7 @@ final class SettingsUITests: XCTestCase {
       let edited = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "value == %@", typed), object: added)
       XCTAssertEqual(XCTWaiter.wait(for: [edited], timeout: 3), .completed,
-        "Add did not focus \(fieldLabel)")
+        "Add did not focus \(fieldLabel). \(added.debugDescription)")
       XCTAssertTrue(app.scrollViews["settings.page.scroll"].firstMatch.frame.contains(added.frame))
     }
     XCTAssertEqual(fields.count, originalCount + 3)
@@ -716,10 +726,12 @@ final class SettingsUITests: XCTestCase {
       try reveal(add, named: addLabel, in: app)
       add.click()
     }
-    while removes.count > originalRemoveCount {
+    XCTAssertEqual(removes.count, originalRemoveCount + 6)
+    for remaining in (1...6).reversed() {
       let addedRow = removes.element(boundBy: originalRemoveCount)
       try reveal(addedRow, named: removeLabel, in: app)
       addedRow.click()
+      XCTAssertEqual(removes.count, originalRemoveCount + remaining - 1)
     }
     XCTAssertEqual(fields.count, originalCount)
   }

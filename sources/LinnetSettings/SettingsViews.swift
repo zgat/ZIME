@@ -463,20 +463,23 @@ struct DictionaryTabView: View {
   @Environment(\.locale) private var locale
   @ObservedObject var model: SettingsModel
 
-  @State private var addedID: UUID?
   @State private var pendingFocusID: UUID?
   @FocusState private var focusedID: UUID?
 
-  private func revealNewEntry(_ id: UUID) {
-    addedID = id
-    pendingFocusID = id
-  }
-
-  // A LazyVStack may not create a distant row until after scrolling.
-  private func focusIfNew(_ id: UUID) {
-    guard id == pendingFocusID else { return }
-    focusedID = id
-    pendingFocusID = nil
+  private func entryField(_ title: LocalizedStringKey, text: Binding<String>, id: UUID) -> some View {
+    TextField(title, text: text)
+      .focused($focusedID, equals: id)
+      .task(id: pendingFocusID == id) { @MainActor in
+        guard pendingFocusID == id else { return }
+        // Lazy rows appear during layout. Wait for the field to join the
+        // window's responder chain before requesting keyboard focus.
+        await withCheckedContinuation { continuation in
+          DispatchQueue.main.async { continuation.resume() }
+        }
+        guard !Task.isCancelled, pendingFocusID == id, model.configuration.canEdit else { return }
+        focusedID = id
+        pendingFocusID = nil
+      }
   }
 
   var body: some View {
@@ -498,13 +501,11 @@ struct DictionaryTabView: View {
           GroupBox("Personal dictionary") {
             VStack(alignment: .leading, spacing: 12) {
               sectionHeader(
-                "Custom words", help: "Value and lowercase Rime code", add: { revealNewEntry(model.addCustomWord()) })
+                "Custom words", help: "Value and lowercase Rime code", add: { pendingFocusID = model.addCustomWord() })
               LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(model.configuration.personalDraft.customWords) { row in
                   HStack {
-                    TextField("Value", text: model.customWordValueBinding(row))
-                      .focused($focusedID, equals: row.id)
-                      .onAppear { focusIfNew(row.id) }
+                    entryField("Value", text: model.customWordValueBinding(row), id: row.id)
                     TextField("code", text: model.customWordCodeBinding(row)).frame(width: 170)
                     removeButton("Remove custom word") { model.removeCustomWord(id: row.id) }
                   }
@@ -514,14 +515,12 @@ struct DictionaryTabView: View {
               Divider()
               sectionHeader(
                 "Disabled English words", help: "Case-insensitive exact words",
-                add: { revealNewEntry(model.addDisabledWord()) }
+                add: { pendingFocusID = model.addDisabledWord() }
               )
               LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(model.configuration.personalDraft.disabledWords, id: \.identifier) { row in
                   HStack {
-                    TextField("word", text: model.disabledWordBinding(row))
-                      .focused($focusedID, equals: row.identifier)
-                      .onAppear { focusIfNew(row.identifier) }
+                    entryField("word", text: model.disabledWordBinding(row), id: row.identifier)
                     removeButton("Remove disabled word") {
                       model.removeDisabledWord(id: row.identifier)
                     }
@@ -531,13 +530,11 @@ struct DictionaryTabView: View {
               }
               Divider()
               sectionHeader(
-                "Text Expander", help: "Explicit triggers begin with x;", add: { revealNewEntry(model.addExpansion()) })
+                "Text Expander", help: "Explicit triggers begin with x;", add: { pendingFocusID = model.addExpansion() })
               LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(model.configuration.personalDraft.expansions) { row in
                   HStack {
-                    TextField("Expansion", text: model.expansionValueBinding(row))
-                      .focused($focusedID, equals: row.id)
-                      .onAppear { focusIfNew(row.id) }
+                    entryField("Expansion", text: model.expansionValueBinding(row), id: row.id)
                     TextField("x;trigger", text: model.expansionTriggerBinding(row)).frame(width: 170)
                     removeButton("Remove text expansion") { model.removeExpansion(id: row.id) }
                   }
@@ -551,7 +548,7 @@ struct DictionaryTabView: View {
           .disabled(!model.configuration.canEdit)
         }
       }
-      .onChange(of: addedID) { id in
+      .onChange(of: pendingFocusID) { id in
         guard let id else { return }
         scroll.scrollTo(id, anchor: .center)
       }
